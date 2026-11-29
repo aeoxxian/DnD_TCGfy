@@ -128,6 +128,7 @@ export const settingsSchema = z.strictObject({
   resourcePanelCollapsed: z.boolean(),
   resourceViews: z.record(z.string().min(1).max(128), resourceDisplaySchema).refine(value => Object.keys(value).length <= 200).optional(),
   appearance: appearanceSchema.optional(),
+  boardStyle: z.enum(['classic', 'universal']).optional(),
   historyViews: z.record(z.string().min(1).max(128), historyViewSchema).refine(value => Object.keys(value).length <= 200).optional(),
   effects: effectsSchema.optional(),
   slotColors: z.record(z.string().min(1).max(128), slotColorSetSchema).refine(value => Object.keys(value).length <= 200).optional(),

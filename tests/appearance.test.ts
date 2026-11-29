@@ -42,6 +42,21 @@ describe('card backs and themes (pure rules)', () => {
 });
 
 describe('appearance persistence', () => {
+  it('stores the Universal Board separately from legacy preferences and theme settings', () => {
+    const path = mkdtempSync(join(root, 'board-style-'));
+    const first = new AppStore(path);
+    const appearance = { ...DEFAULT_APPEARANCE, theme: 'verdant' as const };
+    first.saveSettings({ ...DEFAULT_SETTINGS, appearance, boardStyle: 'universal' });
+    const row = (key: string) => JSON.parse(String(first.db.prepare('SELECT value_json FROM settings WHERE key=?').get(key)?.value_json));
+    expect(row('appearance')).toEqual(appearance);
+    expect(row('preferences')).toEqual(DEFAULT_SETTINGS);
+    expect(row('board_style')).toBe('universal');
+    first.close();
+    const restarted = new AppStore(path);
+    expect(restarted.getSettings()).toEqual({ ...DEFAULT_SETTINGS, appearance, boardStyle: 'universal' });
+    expect(restarted.saveSettings({ ...restarted.getSettings(), boardStyle: 'classic' }).appearance).toEqual(appearance);
+    restarted.close();
+  });
   it('stores appearance under its own key, keeps preferences readable by older versions, and survives restarts', () => {
     const path = mkdtempSync(join(root, 'appearance-'));
     const first = new AppStore(path);

@@ -33,6 +33,24 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('play-mat appearance', () => {
+  it('switches Universal Board and synchronizes the bulk list with the existing hand selection', async () => {
+    const view=render(<App/>);
+    await screen.findByRole('button', {name:'테마'});
+    fireEvent.click(screen.getByRole('menuitemradio', {name:/Universal Board/,hidden:true}));
+    const root=view.container.querySelector('.app')!;
+    await waitFor(()=>expect(root.getAttribute('data-universal-mode')).toBe('normal'));
+    const first=bootstrap.cards[0];
+    fireEvent.click(screen.getByRole('button',{name:'관리'}));
+    fireEvent.click(within(screen.getByRole('dialog',{name:'관리 메뉴'})).getByRole('button',{name:'선택 관리'}));
+    expect(root.getAttribute('data-universal-mode')).toBe('bulk');
+    fireEvent.click(screen.getByRole('checkbox',{name:`${first.name} 목록에서 선택`}));
+    expect((screen.getByRole('checkbox',{name:`${first.name} 일괄 선택`}) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole('button',{name:'선택 관리 종료'}));
+    fireEvent.click(screen.getByRole('menuitemradio',{name:/적갈 가죽/,hidden:true}));
+    await waitFor(()=>expect(root.getAttribute('data-theme')).toBe('oxblood'));
+    expect(window.desktop.saveSettings).toHaveBeenLastCalledWith(expect.objectContaining({boardStyle:'classic'}));
+    expect(window.desktop.changeResource).not.toHaveBeenCalled();
+  });
   it('switches theme from the header menu, keeps the layout and saves only appearance', async () => {
     const view = render(<App/>);
     await screen.findByRole('button', { name: '테마' });

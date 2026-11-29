@@ -41,17 +41,25 @@ function hidePopover(id: string) {
   try { element?.hidePopover?.(); } catch { /* Already closed. */ }
 }
 
-export function ThemeMenu({ value, disabled, onChange }: { value: ThemeId; disabled?: boolean; onChange: (theme: ThemeId) => void }) {
+export function ThemeMenu({ value, universal = false, disabled, onChange, onUniversal }: {
+  value: ThemeId; universal?: boolean; disabled?: boolean; onChange: (theme: ThemeId) => void; onUniversal?: () => void;
+}) {
   const id = 'theme-menu';
   return <>
     <button type="button" className="theme-button" popoverTarget={id} aria-haspopup="menu" disabled={disabled}><Icon name="theme"/>테마</button>
     <div id={id} popover="auto" role="menu" aria-label="테마 선택" className="theme-menu">
-      <div className="theme-menu-heading"><strong>테마 선택</strong><p>배치 · 카드 · 자원은 그대로, 보드의 재질과 장식만 바뀝니다.</p></div>
-      {THEMES.map(theme => <button key={theme.id} type="button" role="menuitemradio" aria-checked={value === theme.id} disabled={disabled} className="theme-option"
-        onClick={() => { hidePopover(id); if (value !== theme.id) onChange(theme.id); }}>
+      <div className="theme-menu-heading"><strong>테마 선택</strong><p>카드와 자원을 유지하면서 보드 디자인을 바꿉니다.</p></div>
+      {onUniversal&&<button type="button" role="menuitemradio" aria-checked={universal} disabled={disabled} className="theme-option"
+        onClick={()=>{hidePopover(id);if(!universal)onUniversal();}}>
+        <span className="theme-swatch theme-swatch-universal" aria-hidden="true"><span/></span>
+        <span className="theme-option-text"><strong>Universal Board</strong><small>호두나무, 청색 가죽과 황동 장식</small></span>
+        {universal&&<span className="metal-check" aria-hidden="true"><Icon name="check" size={12}/></span>}
+      </button>}
+      {THEMES.map(theme => <button key={theme.id} type="button" role="menuitemradio" aria-checked={!universal&&value === theme.id} disabled={disabled} className="theme-option"
+        onClick={() => { hidePopover(id); if (universal || value !== theme.id) onChange(theme.id); }}>
         <span className={`theme-swatch theme-swatch-${theme.id}`} aria-hidden="true"><span/></span>
         <span className="theme-option-text"><strong>{theme.name}</strong><small>{theme.description}</small></span>
-        {value === theme.id && <span className="metal-check" aria-hidden="true"><Icon name="check" size={12}/></span>}
+        {!universal && value === theme.id && <span className="metal-check" aria-hidden="true"><Icon name="check" size={12}/></span>}
       </button>)}
       <p className="theme-menu-note">선택한 테마는 이 기기에 저장됩니다. 모션 줄이기 설정과 별개입니다.</p>
     </div>
@@ -160,7 +168,7 @@ function Pile({ kind, name, buttonLabel, hint, actionLabel, actionName, onAction
   </section>;
 }
 
-export function DeckPile({ src, deckName, count, shuffled, onShuffle, onUnshuffle }: { src: string; deckName: string; count: number; shuffled: boolean; onShuffle: () => void; onUnshuffle: () => void }) {
+export function DeckPile({ src, deckName, count, shuffled, onShuffle, onUnshuffle, universal=false }: { src: string; deckName: string; count: number; shuffled: boolean; onShuffle: () => void; onUnshuffle: () => void; universal?: boolean }) {
   const [spin, setSpin] = useState(0);
   const order = shuffled ? '섞인 순서' : '등록 순서';
   return <Pile kind="deck" name={`덱 · ${deckName}`} buttonLabel={`${deckName} ${count}장 · 눌러서 손패 순서 섞기`}
@@ -168,8 +176,8 @@ export function DeckPile({ src, deckName, count, shuffled, onShuffle, onUnshuffl
     actionLabel="원래 순서" onAction={shuffled ? onUnshuffle : undefined}
     onClick={() => { if (count > 1) setSpin(value => value + 1); onShuffle(); }}>
     <span className={`pile ${spin ? `is-shuffling-${spin % 2}` : ''}`} aria-hidden="true">
-      {count ? <><img src={src} alt="" draggable={false}/><img src={src} alt="" draggable={false}/><img src={src} alt="" draggable={false}/></> : <span className="pile-empty"/>}
-      <span className="pile-count">{count}</span>
+      {count ? Array.from({length:universal?Math.min(count,4):3},(_,layer)=><img key={layer} src={src} alt="" draggable={false}/>) : <span className="pile-empty"/>}
+      <span className="pile-count" data-zero={count===0}>{count}</span>
     </span>
   </Pile>;
 }
@@ -183,7 +191,7 @@ export function UsedPile({ events, cards, disabled, onOpen, onClear, onRestore }
     onAction={onRestore ?? (used.length ? onClear : undefined)} onClick={onOpen}>
     <span className="pile" aria-hidden="true">
       {top.length ? top.map((card, index) => <span className="used-card" key={`${card.id}-${index}`}><CardFace card={card}/></span>) : <span className="pile-empty"/>}
-      <span className="pile-count">{used.length}</span>
+      <span className="pile-count" data-zero={used.length===0}>{used.length}</span>
     </span>
   </Pile>;
 }

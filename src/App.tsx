@@ -1,4 +1,6 @@
 import { InPlaySlot, SelectedCardPanel } from './components/SelectedCardPanel';
+import { UniversalBoardDecorations, UniversalBoardMark } from './components/UniversalBoard';
+import universalCardBack from './assets/universal-board/p56-deck-back-r5.png';
 import { orderCards, shuffleIds } from './shared/hand-order';
 import { historyMark, visibleHistory } from './shared/history-view';
 import { TrashManager, TrashReview } from './components/TrashManager';
@@ -179,7 +181,10 @@ export function App() {
     requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('.cards-area .card-button[tabindex="0"]')?.focus({ preventScroll: true }));
   };
   const appearance: Appearance = settings.appearance ?? DEFAULT_APPEARANCE;
-  const deckBack = cardBackSource(cardBackFor(appearance, activeDeck?.id));
+  const universal = settings.boardStyle === 'universal';
+  const back = cardBackFor(appearance, activeDeck?.id);
+  const deckHasOwnBack = activeDeck && appearance.cardBack.decks[activeDeck.id];
+  const deckBack = universal && !deckHasOwnBack && back.type === 'builtin' && back.id === 'dragon' ? universalCardBack : cardBackSource(back);
   const tiltSetting = settings.effects?.cardTilt ?? true;
   const tiltOn = tiltSetting && !settings.reducedMotion;
   const inertiaOn = (settings.handScroll?.inertia ?? true) && !settings.reducedMotion;
@@ -205,15 +210,19 @@ export function App() {
     const next = { ...settings.usedViews }; if (usedUndo.previous) next[activeProfile.id] = usedUndo.previous; else delete next[activeProfile.id];
     setUsedUndo(undefined); void updateSettings({ usedViews: next });
   }
-  return <div className={`app p4-a p4-b playmat ${settings.reducedMotion ? 'reduced-motion' : ''} ${settings.resourcePanelCollapsed ? 'resources-collapsed' : ''} ${settings.effects?.systemCursor ? '' : 'custom-cursor'}`} data-theme={appearance.theme}>
+  return <div className={`app p4-a p4-b playmat ${settings.reducedMotion ? 'reduced-motion' : ''} ${settings.resourcePanelCollapsed ? 'resources-collapsed' : ''} ${settings.effects?.systemCursor ? '' : 'custom-cursor'}`}
+    data-theme={universal?'universal':appearance.theme} data-universal-mode={universal?(selectionMode?'bulk':'normal'):undefined}>
+    {universal&&<UniversalBoardDecorations/>}
     <header className="topbar">
-      <div className="brand"><span className="brand-logo" aria-hidden="true"/><div><h1>DnD <span>TCG-fy</span></h1><p className="brand-tagline">THE ADVENTURER&apos;S TABLE</p></div></div>
-      <div className="profile-summary nameplate">
-        <span className="portrait" aria-hidden="true">{activeProfile?.name.slice(0, 1) ?? '◇'}</span>
-        <div className="nameplate-character"><label><span className="sr-only">활성 캐릭터</span><select aria-label="활성 캐릭터" value={activeProfile?.id ?? ''} onChange={event => updateFilters({ activeCharacterId: event.target.value || undefined, viewScope: event.target.value ? 'deck' : 'library' })}><option value="">전체 라이브러리</option>{bootstrap.profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}</select></label>{classLine && <span className="class-ribbon">{classLine}</span>}</div>
-        {activeProfile && <label className="nameplate-deck"><span className="nameplate-kicker" aria-hidden="true">DECK</span><select aria-label="활성 덱" value={activeDeck?.id ?? ''} disabled={busy} onChange={event => void mutate(() => window.desktop.selectDeck({ characterId: activeProfile.id, deckId: event.target.value }))}>{bootstrap.decks.filter(deck => deck.characterId === activeProfile.id).map(deck => <option key={deck.id} value={deck.id}>{deck.name}</option>)}</select></label>}
+      <div className="board-header-left">
+        <div className="brand">{universal?<UniversalBoardMark/>:<span className="brand-logo" aria-hidden="true"/>}<div><h1>DnD <span>TCG-fy</span></h1><p className="brand-tagline">THE ADVENTURER&apos;S TABLE</p></div></div>
+        <div className="profile-summary nameplate">
+          <span className="portrait" aria-hidden="true">{activeProfile?.name.slice(0, 1) ?? '◇'}</span>
+          <div className="nameplate-character"><label><span className="sr-only">활성 캐릭터</span><select aria-label="활성 캐릭터" value={activeProfile?.id ?? ''} onChange={event => updateFilters({ activeCharacterId: event.target.value || undefined, viewScope: event.target.value ? 'deck' : 'library' })}><option value="">전체 라이브러리</option>{bootstrap.profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}</select></label>{classLine && <span className="class-ribbon">{classLine}</span>}</div>
+          {activeProfile && <label className="nameplate-deck"><span className="nameplate-kicker" aria-hidden="true">DECK</span><select aria-label="활성 덱" value={activeDeck?.id ?? ''} disabled={busy} onChange={event => void mutate(() => window.desktop.selectDeck({ characterId: activeProfile.id, deckId: event.target.value }))}>{bootstrap.decks.filter(deck => deck.characterId === activeProfile.id).map(deck => <option key={deck.id} value={deck.id}>{deck.name}</option>)}</select></label>}
+        </div>
       </div>
-      <div className="top-actions"><button className="register-card" aria-haspopup="dialog" disabled={busy} title={registrationLabel} onClick={openNew}><Icon name="add"/>카드 등록</button><ThemeMenu value={appearance.theme} disabled={saving} onChange={theme => void updateSettings({ appearance: { ...appearance, theme } })}/><button aria-haspopup="dialog" onClick={()=>setPanel('management')}><Icon name="manage"/>관리</button><button aria-haspopup="dialog" onClick={()=>setSettingsOpen(true)}><Icon name="settings"/>환경 설정</button></div>
+      <div className="top-actions"><button className="register-card" aria-haspopup="dialog" disabled={busy} title={registrationLabel} onClick={openNew}><Icon name="add"/>카드 등록</button><ThemeMenu value={appearance.theme} universal={universal} disabled={saving} onUniversal={()=>void updateSettings({boardStyle:'universal'})} onChange={theme => void updateSettings({ ...(universal?{boardStyle:'classic'}:{}), appearance: { ...appearance, theme } })}/><button aria-haspopup="dialog" onClick={()=>setPanel('management')}><Icon name="manage"/>관리</button><button aria-haspopup="dialog" onClick={()=>setSettingsOpen(true)}><Icon name="settings"/>환경 설정</button></div>
     </header>
     {settingsOpen&&<Modal title="환경 설정" onClose={()=>setSettingsOpen(false)}><p>이 기기에 저장되며 다시 실행해도 유지됩니다.</p><label className="checkbox-line"><input type="checkbox" checked={settings.reducedMotion} disabled={saving} onChange={e=>void updateSettings({reducedMotion:e.target.checked})}/>모션 줄이기</label><label className="checkbox-line"><input type="checkbox" checked={tiltOn} disabled={saving||settings.reducedMotion} onChange={e=>void updateSettings({effects:{...settings.effects,cardTilt:e.target.checked}})}/>확대 카드 3D 기울임</label><p className="muted settings-note">{settings.reducedMotion?'모션 줄이기가 켜져 있어 기울임과 확대 전환 효과가 꺼집니다.':'확대한 카드를 마우스 위치에 따라 살짝 기울입니다. 카드 바깥 가까이까지 기울임이 유지됩니다.'}</p><label className="checkbox-line"><input type="checkbox" checked={inertiaOn} disabled={saving||settings.reducedMotion} onChange={e=>void updateSettings({handScroll:{...settings.handScroll,inertia:e.target.checked}})}/>손패 관성 스크롤</label><p className="muted settings-note">{settings.reducedMotion?'모션 줄이기가 켜져 있어 손패가 놓은 자리에서 바로 멈춥니다.':'손패를 빠르게 끌다 놓으면 같은 방향으로 조금 더 미끄러지다 멈춥니다. 끄면 놓은 자리에서 바로 멈춥니다.'}</p><label className="checkbox-line"><input type="checkbox" checked={!!settings.effects?.systemCursor} disabled={saving} onChange={e=>void updateSettings({effects:{...settings.effects,systemCursor:e.target.checked}})}/>시스템 기본 커서 사용</label><p className="muted settings-note">끄면 테이블 전용 커서(화살표·장갑·손)를 씁니다. 글자 입력 칸은 늘 시스템 텍스트 커서입니다.</p></Modal>}
     {backsOpen&&<CardBackDialog appearance={appearance} deck={activeDeck ? { id: activeDeck.id, name: activeDeck.name } : undefined} busy={saving} onClose={()=>setBacksOpen(false)} onSave={next=>{setBacksOpen(false);void updateSettings({ appearance: next });}}/>}
@@ -224,7 +233,7 @@ export function App() {
         <div className="board-top">
           <Filters state={libraryState} tags={tags} cards={filterCardsSource} onChange={updateFilters} />
         </div>
-        {selectionMode&&<CardBatchTools key={`${libraryState.activeCharacterId}-${activeDeck?.id}`} ids={selectedCards.filter(id=>visibleCards.some(card=>card.id===id))} visibleCount={visibleCards.length} scopeLabel={scopeLabel} tags={tags} decks={bootstrap.decks.map(d=>({...d,name:`${bootstrap.profiles.find(p=>p.id===d.characterId)?.name} · ${d.name}`}))} activeDeck={activeDeck} onAll={()=>setSelectedCards(visibleCards.map(card=>card.id))} onClear={()=>setSelectedCards([])} onExit={exitSelection} onTrashed={trashChanged} onSaved={async()=>{setSelectedCards([]);await load();await resourceController.refresh();}}/>}
+        {selectionMode&&<CardBatchTools key={`${libraryState.activeCharacterId}-${activeDeck?.id}`} ids={selectedCards.filter(id=>visibleCards.some(card=>card.id===id))} visibleCount={visibleCards.length} universalSelection={universal?{cards:visibleCards,usability,onCheck:checkCard}:undefined} scopeLabel={scopeLabel} tags={tags} decks={bootstrap.decks.map(d=>({...d,name:`${bootstrap.profiles.find(p=>p.id===d.characterId)?.name} · ${d.name}`}))} activeDeck={activeDeck} onAll={()=>setSelectedCards(visibleCards.map(card=>card.id))} onClear={()=>setSelectedCards([])} onExit={exitSelection} onTrashed={trashChanged} onSaved={async()=>{setSelectedCards([]);await load();await resourceController.refresh();}}/>}
         <div className="board-grid">
           <div className="board-column board-left">
             <InPlaySlot card={selectedFace} onPreview={()=>{ previewOrigin.current = document.querySelector('.in-play-slot .card-face'); setPanel('preview'); }}/>
@@ -242,7 +251,7 @@ export function App() {
             <aside className="resource-panel" aria-label="자원 패널"><div className="panel-title"><h2>{settings.resourcePanelCollapsed ? '자원' : '자원 장부'}</h2><button className="collapse-button" aria-label={settings.resourcePanelCollapsed ? '자원 패널 펼치기' : '자원 패널 접기'} disabled={saving} onClick={() => void updateSettings({ resourcePanelCollapsed: !settings.resourcePanelCollapsed })}>{settings.resourcePanelCollapsed ? '›' : '‹'}</button></div>{!settings.resourcePanelCollapsed && <ResourcePanel key={activeProfile?.id} controller={resourceController} display={settings.resourceViews?.[activeProfile?.id ?? '']} displayBusy={saving} onDisplayChange={display => { if (activeProfile) void updateSettings({ resourceViews: { ...settings.resourceViews, [activeProfile.id]: display } }); }} slotColors={settings.slotColors?.[activeProfile?.id ?? '']} history={settings.historyViews?.[activeProfile?.id ?? '']} onHistoryChange={view => { if (!activeProfile) return; const kept = Object.fromEntries(Object.entries(settings.historyViews ?? {}).filter(([id]) => id !== activeProfile.id && bootstrap.profiles.some(profile => profile.id === id))); void updateSettings({ historyViews: view ? { ...kept, [activeProfile.id]: view } : kept }); }}/>}</aside>
             <div className="board-piles" role="group" aria-label="카드 더미">
               <UsedPile events={usedEvents} cards={cards} disabled={!activeProfile || !resourceController.snapshot} onOpen={()=>setUsedOpen(true)} onClear={activeProfile && resourceController.snapshot ? clearUsed : undefined} onRestore={usedUndo && usedUndo.characterId === activeProfile?.id && usedUndo.eventCount === (resourceController.snapshot?.events.length ?? 0) ? restoreUsed : undefined}/>
-              <DeckPile src={deckBack} deckName={activeDeck?.name ?? '전체 라이브러리'} count={deckCount} shuffled={!!shuffled} onShuffle={shuffleHand} onUnshuffle={()=>{ setHandOrder(undefined); setStatus('손패를 등록 순서로 되돌렸습니다'); }}/>
+              <DeckPile universal={universal} src={deckBack} deckName={activeDeck?.name ?? '전체 라이브러리'} count={deckCount} shuffled={!!shuffled} onShuffle={shuffleHand} onUnshuffle={()=>{ setHandOrder(undefined); setStatus('손패를 등록 순서로 되돌렸습니다'); }}/>
             </div>
           </div>
         </div>
