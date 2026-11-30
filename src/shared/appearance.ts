@@ -1,14 +1,17 @@
 import { DEFAULT_APPEARANCE, type Appearance, type CardBackRef } from './contracts';
 
-/** Card back shown for a deck: the deck's own choice, else the default. */
-export function cardBackFor(appearance: Appearance, deckId?: string): CardBackRef {
-  return (deckId ? appearance.cardBack.decks[deckId] : undefined) ?? appearance.cardBack.default;
+/** Older saved defaults have no marker and may have been explicitly chosen. */
+export function cardBackFor(appearance: Appearance, deckId?: string, universal = false): CardBackRef {
+  const {decks, default: saved, useThemeDefault} = appearance.cardBack;
+  return (deckId ? decks[deckId] : undefined)
+    ?? (!useThemeDefault ? saved : undefined)
+    ?? (universal ? {type:'builtin', id:'compass'} : DEFAULT_APPEARANCE.cardBack.default);
 }
 
 /** Apply a card back to one deck, or make it the default for every deck without its own choice. */
 export function setCardBack(appearance: Appearance, ref: CardBackRef, scope: 'deck' | 'default', deckId?: string): Appearance {
   if (scope === 'deck' && deckId) return { ...appearance, cardBack: { ...appearance.cardBack, decks: { ...appearance.cardBack.decks, [deckId]: ref } } };
-  return { ...appearance, cardBack: { ...appearance.cardBack, default: ref } };
+  return { ...appearance, cardBack: { decks: appearance.cardBack.decks, default: ref } };
 }
 
 /** Add a user image to the card-back list (no-op if it is already listed). */
@@ -20,7 +23,7 @@ export function addCustomBack(appearance: Appearance, assetId: string, name: str
 
 /**
  * Remove a user image from the list. Decks (and the default) that used it fall back to the
- * built-in dragon back. The image file itself is never deleted.
+ * theme default. The image file itself is never deleted.
  */
 export function removeCustomBack(appearance: Appearance, assetId: string): Appearance {
   const uses = (ref: CardBackRef) => ref.type === 'custom' && ref.assetId === assetId;
@@ -29,6 +32,8 @@ export function removeCustomBack(appearance: Appearance, assetId: string): Appea
   return {
     ...appearance,
     customBacks: appearance.customBacks.filter(item => item.assetId !== assetId),
-    cardBack: { default: uses(appearance.cardBack.default) ? fallback : appearance.cardBack.default, decks },
+    cardBack: uses(appearance.cardBack.default)
+      ? {default:fallback, useThemeDefault:true, decks}
+      : {...appearance.cardBack, decks},
   };
 }

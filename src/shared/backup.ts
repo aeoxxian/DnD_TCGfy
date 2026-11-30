@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { Library, Result } from './contracts';
 
 export const BACKUP_FORMAT = 'dnd-tcg-fy-backup';
-export const BACKUP_FORMAT_VERSION = 1;
+export const BACKUP_FORMAT_VERSION = 2;
 
 export const backupCountsSchema = z.strictObject({
   cards: z.number().int().nonnegative(), trashedCards: z.number().int().nonnegative(),
@@ -13,7 +13,7 @@ export type BackupCounts = z.infer<typeof backupCountsSchema>;
 
 export const backupManifestSchema = z.strictObject({
   format: z.literal(BACKUP_FORMAT),
-  formatVersion: z.literal(BACKUP_FORMAT_VERSION),
+  formatVersion: z.literal([1, BACKUP_FORMAT_VERSION]),
   appVersion: z.string().min(1).max(40),
   schemaVersion: z.number().int().min(1).max(1000),
   createdAt: z.iso.datetime(),
@@ -36,6 +36,7 @@ export interface RestorePreview {
   /** Active backup cards whose name already exists in the current library (copy mode would add a second one). */
   duplicateNames: number;
   checks: string[]; warnings: string[];
+  replaceBlocked?: string;
 }
 export interface BackupStatus { dataPath: string; autoBackupFolder: string; lastAutoBackup?: string; autoBackups: number }
 export type RestoreResult =

@@ -1,5 +1,5 @@
-import { open, mkdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
-import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path';
+import { open, mkdir, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { importPathsSchema, type AssetPreview, type ImportBatch } from '../src/shared/contracts';
@@ -9,6 +9,7 @@ import { UserInputError } from './errors';
 export const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
 export const MAX_IMAGE_PIXELS = 40_000_000;
 export type PreparedOriginal = { asset: AssetRecord; path: string };
+const incomingMarker = /^\.incoming-([0-9a-f-]{36})\.(png|jpg|webp)\.pending$/;
 sharp.cache({ memory: 32, files: 0, items: 32 });
 sharp.concurrency(2);
 
@@ -61,6 +62,57 @@ export class AssetService {
     if (!path.startsWith(`${root}${sep}`)) throw new UserInputError('허용되지 않은 이미지 경로입니다.');
     return path;
   }
+  private async originalsRoot(): Promise<string> {
+    const root = await realpath(this.userData);
+    const path = join(root, 'assets');
+    await mkdir(path, { recursive: true });
+    if (await realpath(path) !== path) throw new UserInputError('이미지 보관 폴더 경로가 올바르지 않습니다.');
+    return path;
+  }
+  private async persistOriginal(bytes: Buffer, name: string, sha256: string): Promise<string> {
+    const root = await this.originalsRoot();
+    const path = join(root, name);
+    const marker = join(root, `.incoming-${name}.pending`);
+    const partial = join(root, `.incoming-${name}.partial`);
+    const job = await open(marker, 'wx');
+    try {
+      try { await job.sync(); } finally { await job.close(); }
+      const target = await open(partial, 'wx');
+      try { await target.writeFile(bytes); await target.sync(); } finally { await target.close(); }
+      if (createHash('sha256').update(await readBounded(partial)).digest('hex') !== sha256)
+        throw new Error('Stored original hash mismatch.');
+      await rename(partial, path);
+      return path;
+    } catch (error) {
+      await this.resolveIncoming(root, basename(marker)).catch(() => undefined);
+      throw error;
+    }
+  }
+  private async resolveIncoming(root: string, marker: string): Promise<void> {
+    const parts = incomingMarker.exec(marker);
+    if (!parts) throw new Error('Invalid incoming image marker.');
+    const [, id, ext] = parts;
+    const name = `${id}.${ext}`;
+    const claimed = this.library.db.prepare('SELECT 1 FROM assets WHERE id=? OR relative_path=?').get(id, `assets/${name}`);
+    if (!claimed) {
+      await rm(join(root, name), { force: true });
+      // The cache is derived. Resolve its parent to avoid following a replaced cache directory.
+      const cached = this.cachePath(id);
+      const cacheDir = join(dirname(root), 'cache', 'thumbnails');
+      if (await realpath(cacheDir).catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+      }) === cacheDir) await rm(join(cacheDir, basename(cached)), { force: true });
+    }
+    await rm(join(root, `.incoming-${name}.partial`), { force: true });
+    await rm(join(root, marker), { force: true });
+  }
+  async recoverIncoming(): Promise<void> {
+    const root = await this.originalsRoot();
+    for (const item of await readdir(root, { withFileTypes: true })) {
+      if (item.isFile() && incomingMarker.test(item.name))
+        await this.resolveIncoming(root, item.name).catch(error => console.error('[image-write-cleanup]', error));
+    }
+  }
   async matchesOriginal(id: string, sha256: string): Promise<boolean> {
     return !!await this.originalFile(id, sha256);
   }
@@ -99,14 +151,7 @@ export class AssetService {
     } catch { throw new UserInputError('손상된 이미지이거나 최대 4천만 픽셀을 초과한 이미지입니다.'); }
     const id = randomUUID();
     const relative_path = `assets/${id}.${format === 'jpeg' ? 'jpg' : format}`;
-    await mkdir(join(this.userData, 'assets'), { recursive: true });
-    const canonical = await realpath(join(this.userData, 'assets'));
-    if (!canonical.startsWith(`${await realpath(this.userData)}${sep}`)) throw new UserInputError('이미지 보관 폴더 경로가 올바르지 않습니다.');
-    const path = join(canonical, basename(relative_path));
-    const target = await open(path, 'wx');
-    try {
-      try { await target.writeFile(bytes); await target.sync(); } finally { await target.close(); }
-    } catch (error) { await rm(path, { force:true }); throw error; }
+    const path = await this.persistOriginal(bytes, basename(relative_path), sha256);
     return { path, asset: { id, relative_path, sha256, mime_type: `image/${format}`, width, height, original_name: basename(relative_path) } };
   }
   storeOriginal({asset}: PreparedOriginal) {
@@ -138,7 +183,10 @@ export class AssetService {
       .run(id,row.id,row.assetId,row.reference).changes;
   }
   async cleanPrepared(images: Iterable<PreparedOriginal>) {
-    for (const image of images) if (!this.library.getAsset(image.asset.id)) await rm(image.path, { force:true }).catch(() => undefined);
+    for (const image of images) {
+      const name = basename(image.asset.relative_path);
+      await this.resolveIncoming(dirname(image.path), `.incoming-${name}.pending`).catch(() => undefined);
+    }
   }
   private async thumbnail(bytes: Buffer): Promise<Buffer> {
     return sharp(bytes, { failOn: 'warning', limitInputPixels: MAX_IMAGE_PIXELS, pages: 1 })
@@ -171,18 +219,17 @@ export class AssetService {
     } catch { throw new UserInputError('손상된 이미지이거나 최대 4천만 픽셀을 초과한 이미지입니다.'); }
     const id = randomUUID();
     const relativePath = `assets/${id}.${format === 'jpeg' ? 'jpg' : format}`;
-    const assetsRoot = join(this.userData, 'assets');
-    await mkdir(assetsRoot, { recursive: true });
-    const root = await realpath(this.userData);
-    if (!(await realpath(assetsRoot)).startsWith(`${root}${sep}`)) throw new UserInputError('이미지 보관 폴더 경로가 올바르지 않습니다.');
-    const destination = join(this.userData, relativePath);
-    const target = await open(destination, 'wx');
-    try { await target.writeFile(bytes); await target.sync(); } finally { await target.close(); }
-    await this.ensureCacheRoot();
-    await writeFile(this.cachePath(id), thumbnail, { flag: 'wx' });
     const sha256 = createHash('sha256').update(bytes).digest('hex');
-    this.library.addAsset({ id, relative_path: relativePath, sha256,
-      mime_type: `image/${format}`, width, height, original_name: basename(path) });
+    const name = basename(relativePath);
+    const original = await this.persistOriginal(bytes, name, sha256);
+    try {
+      await this.ensureCacheRoot();
+      await writeFile(this.cachePath(id), thumbnail, { flag: 'wx' });
+      this.library.addAsset({ id, relative_path: relativePath, sha256,
+        mime_type: `image/${format}`, width, height, original_name: basename(path) });
+    } finally {
+      await this.resolveIncoming(dirname(original), `.incoming-${name}.pending`).catch(() => undefined);
+    }
     this.sessionImports.add(id);
     const duplicates = this.library.cardsWithImage(sha256);
     return { id, name: basename(path, extname(path)), url: assetUrl(id), thumbnailUrl: assetUrl(id, true), width, height, sha256, ...(duplicates.length ? { duplicates } : {}) };

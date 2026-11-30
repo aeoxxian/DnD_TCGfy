@@ -1,6 +1,6 @@
 import { cloneElement, isValidElement, useEffect, useId, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import type { CardDefinition } from '../shared/contracts';
-import { ACTION_NAMES, KIND_NAMES, cardImageMode } from '../shared/library';
+import { ACTION_NAMES, KIND_NAMES, ROLE_NAMES, cardImageMode } from '../shared/library';
 
 export function imageUrl(id: string, thumbnail = false): string { return `app://assets/${encodeURIComponent(id)}${thumbnail ? '/thumbnail' : ''}`; }
 
@@ -73,21 +73,25 @@ function requestAlpha(id: string): Promise<boolean | undefined> {
   });
 }
 
-type CardFaceProps = { card: CardDefinition; original?: boolean; overlay?: ReactNode };
+type CardFaceProps = {
+  card: CardDefinition; original?: boolean; overlay?: ReactNode; universal?: boolean; short?: boolean;
+  showKind?: boolean; imageFailed?: boolean;
+};
 
 export function CardFace(props: CardFaceProps) {
   return <CardFaceContent key={`${props.original ? 'original' : 'thumbnail'}:${cardImageMode(props.card)}:${props.card.imageAssetId ?? ''}`} {...props}/>;
 }
 
-function CardFaceContent({ card, original = false, overlay }: CardFaceProps) {
+function CardFaceContent({ card, original = false, overlay, universal, short, showKind = original, imageFailed }: CardFaceProps) {
   const mode = cardImageMode(card);
   const assetId = mode === 'none' ? undefined : card.imageAssetId;
   const alphaAssetId = mode === 'full_card' ? assetId : undefined;
   const missing = mode !== 'none' && !!card.imageReference && !assetId;
   const maskId = useId();
   const [failed, setFailed] = useState(false);
+  const broken = imageFailed || failed;
   const [alpha, setAlpha] = useState(() => alphaAssetId ? alphaCache.get(alphaAssetId) : undefined);
-  const src = assetId && !failed ? imageUrl(assetId, !original) : undefined;
+  const src = assetId && !broken ? imageUrl(assetId, !original) : undefined;
   const fullImage = mode === 'full_card' ? src : undefined;
   useEffect(() => {
     if (!alphaAssetId) return;
@@ -102,9 +106,12 @@ function CardFaceContent({ card, original = false, overlay }: CardFaceProps) {
   const shownOverlay = style && isValidElement(overlay) ? cloneElement(overlay as ReactElement<{ style?: CSSProperties }>, { style }) : overlay;
   const image = src ? <img src={src} alt={`${card.name} 카드 이미지`} loading={original ? 'eager' : 'lazy'} decoding="async" draggable={false} onError={() => setFailed(true)}/> : undefined;
   const illustrated = mode === 'illustration' && !!image;
+  const paintedFace = <><b>{card.name}</b>{illustrated ? image : <div className="p6-card-symbol"><KindIcon kind={card.kind}/></div>}
+    {showKind && <b>{kindLine(card)}</b>}<span>{(showKind || short ? card.actions.map(action => ACTION_NAMES[action]) : card.roles.map(role => ROLE_NAMES[role])).join(' · ')}</span>
+    {(broken || missing) && <small className="p6-image-warning">{missing ? '원본 이미지 연결 필요' : '이미지 파일을 읽을 수 없습니다.'}</small>}</>;
   return <div className={`card-face ${fullImage ? 'image-face' : 'default-face'} ${alpha && fullImage ? 'has-alpha' : ''} role-${card.roles[0] ?? 'other'}`}>
-    {fullImage ? image
-      : <div className="default-face-art" role="img" aria-label={`${card.name} ${illustrated ? '삽화 카드' : '기본 카드'} · ${kindLine(card)}${missing ? ' · 원본 이미지 연결 필요' : failed ? ' · 이미지 파일을 읽을 수 없음' : ''}`}><DefaultCard card={card} artwork={illustrated ? image : undefined} broken={failed} missingImage={missing}/></div>}
+    {universal ? fullImage ? image : paintedFace : fullImage ? image
+      : <div className="default-face-art" role="img" aria-label={`${card.name} ${illustrated ? '삽화 카드' : '기본 카드'} · ${kindLine(card)}${missing ? ' · 원본 이미지 연결 필요' : broken ? ' · 이미지 파일을 읽을 수 없음' : ''}`}><DefaultCard card={card} artwork={illustrated ? image : undefined} broken={broken} missingImage={missing}/></div>}
     {masked && <svg aria-hidden="true" focusable="false" className="card-alpha-mask" width="0" height="0">
       <defs><mask id={maskId} maskContentUnits="objectBoundingBox" style={{ maskType: 'alpha' }}>
         <svg width="1" height="1" viewBox="0 0 100 145.8" preserveAspectRatio="none">

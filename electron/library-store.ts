@@ -22,7 +22,7 @@ export interface AssetRecord {
 
 export class LibraryStore {
   readonly db;
-  constructor(store: AppStore) { this.db = store.db; }
+  constructor(store: Pick<AppStore, 'db'>) { this.db = store.db; }
 
   getState(): LibraryState {
     const row = this.db.prepare("SELECT value_json FROM settings WHERE key='library_state'").get() as { value_json: string } | undefined;

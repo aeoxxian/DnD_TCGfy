@@ -1,20 +1,21 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, unlinkSync } from 'node:fs';
 import { copyFile, mkdir, open, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
 import { DatabaseSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
 import { ZipFile } from 'yazl';
 import { open as openZip, type Entry, type ZipFile as ZipReader } from 'yauzl';
 import { BACKUP_FORMAT, BACKUP_FORMAT_VERSION, backupManifestSchema, type BackupCounts, type BackupExportResult, type BackupManifest, type BackupStatus, type RestorePreview } from '../src/shared/backup';
 import { cardSchema } from '../src/shared/contracts';
-import type { AppStore } from './store';
-import { inspectDatabase } from './store';
+import { AppStore, inspectDatabase, validateStartupData } from './store';
 import { SCHEMA_VERSION, transaction } from './migrations';
 import { UserInputError } from './errors';
 import type { AssetService, PreparedOriginal } from './assets';
+import { present, publishRestoreRequest, recoverRestore, replaceProfile } from './restore-transaction';
 
 const MB = 2 ** 20;
 export const LIMITS = { entries: 20000, assetBytes: 64 * MB, dbBytes: 2048 * MB, manifestBytes: 16 * MB, totalBytes: 8192 * MB, ratio: 200 };
@@ -49,7 +50,9 @@ function inside(root: string, path: string): boolean { const rel = relative(root
 
 /** Open the staged copy of a backup database and run every structural check before it is trusted. */
 function checkStagedDatabase(path: string): { db: DatabaseSync; version: number } {
-  const db = new DatabaseSync(path);
+  const url = pathToFileURL(path);
+  if (!existsSync(path + '-wal')) url.searchParams.set('immutable', '1');
+  const db = new DatabaseSync(url.href, { readOnly: true });
   try {
     const version = inspectDatabase(db);
     if (version < 1) throw new UserInputError('백업 데이터베이스가 비어 있거나 인식할 수 없습니다.');
@@ -61,6 +64,76 @@ function checkStagedDatabase(path: string): { db: DatabaseSync; version: number 
     db.close();
     if (error instanceof UserInputError) throw error;
     throw new UserInputError(error instanceof Error && /새로운 버전/.test(error.message) ? '더 새로운 버전의 앱에서 만든 백업입니다. 최신 앱으로 복원해 주세요.' : '백업 데이터베이스를 열 수 없거나 손상되었습니다.');
+  }
+}
+
+function validateRestoreData(staging: string, manifest: Pick<BackupManifest, 'schemaVersion' | 'files'>, checkMigration = true) {
+  const path = join(staging, DB_ENTRY);
+  const { db, version } = checkStagedDatabase(path);
+  try {
+    if (manifest.schemaVersion !== version) throw new UserInputError('백업 설명과 데이터베이스의 스키마 버전이 일치하지 않습니다.');
+    const settings = validateStartupData(db, version);
+    if (checkMigration && version < SCHEMA_VERSION) {
+      const scratch = join(staging, `compatibility-${randomUUID()}`);
+      mkdirSync(join(scratch, 'data'), { recursive: true });
+      try {
+        copyFileSync(path, join(scratch, DB_ENTRY));
+        new AppStore(scratch).close();
+      } finally { rmSync(scratch, { recursive: true, force: true }); }
+    }
+
+    const assets = db.prepare('SELECT id, relative_path, sha256 FROM assets').all() as { id: string; relative_path: string; sha256: string }[];
+    const required = new Set(db.prepare('SELECT image_asset_id AS id FROM card_definitions WHERE image_asset_id IS NOT NULL').all().map(row => String(row.id)));
+    if (version >= 6) for (const row of db.prepare('SELECT asset_id FROM card_asset_history').all()) required.add(String(row.asset_id));
+    for (const back of settings.appearance?.customBacks ?? []) required.add(back.assetId);
+    const archived = new Map(manifest.files.filter(file => file.path !== DB_ENTRY).map(file => [file.path, file]));
+    const warnings: string[] = [];
+    let blocked = false;
+    for (const asset of assets) {
+      if (!ASSET_ENTRY.test(asset.relative_path)) throw new UserInputError('백업 데이터의 이미지 경로가 올바르지 않습니다.');
+      const file = archived.get(asset.relative_path);
+      archived.delete(asset.relative_path);
+      if (!file) {
+        warnings.push(`백업에 원본 이미지가 없습니다. ${basename(asset.relative_path)}`);
+        blocked ||= required.has(asset.id);
+      } else if (file.sha256 !== asset.sha256) {
+        warnings.push(`백업 원본 이미지가 데이터베이스 기록과 일치하지 않습니다. ${basename(asset.relative_path)}`);
+        blocked = true;
+      }
+    }
+    if (archived.size) throw new UserInputError('데이터베이스에 없는 이미지 파일이 백업에 들어 있습니다.');
+    return {
+      counts: countLibrary(db),
+      backupCardIds: db.prepare('SELECT id FROM card_definitions').all().map(row => String(row.id)),
+      backupNames: db.prepare('SELECT name FROM card_definitions WHERE archived_at IS NULL').all().map(row => String(row.name)),
+      warnings,
+      replaceBlocked: blocked ? '필수 원본 이미지가 없거나 기록과 달라 현재 데이터 전체를 교체할 수 없습니다.' : undefined,
+    };
+  } finally { db.close(); }
+}
+
+function readStagedManifest(staging: string): BackupManifest {
+  return backupManifestSchema.parse(JSON.parse(readFileSync(join(staging, 'manifest.json'), 'utf8')));
+}
+
+function verifyStagedFiles(staging: string, manifest: BackupManifest): void {
+  const buffer = Buffer.allocUnsafe(MB);
+  for (const file of manifest.files) {
+    if (file.path !== DB_ENTRY && !ASSET_ENTRY.test(file.path)) throw new Error('Unexpected staged backup path.');
+    const path = join(staging, file.path);
+    if (!statSync(path).isFile() || statSync(path).size !== file.bytes) throw new Error('Missing or truncated staged backup file.');
+    const handle = openSync(path, 'r');
+    const hash = createHash('sha256');
+    try {
+      let bytes: number;
+      while ((bytes = readSync(handle, buffer)) > 0) hash.update(buffer.subarray(0, bytes));
+    } finally { closeSync(handle); }
+    if (hash.digest('hex') !== file.sha256) throw new Error('Staged backup hash changed.');
+  }
+  for (const folder of ['data', 'assets']) {
+    const directory = join(staging, folder);
+    const expected = new Set(manifest.files.filter(file => file.path.startsWith(`${folder}/`)).map(file => basename(file.path)));
+    if (existsSync(directory) && readdirSync(directory).some(name => !expected.has(name))) throw new Error('Unexpected staged backup file.');
   }
 }
 
@@ -216,25 +289,12 @@ export class BackupService {
           const meter = new Transform({ transform(chunk: Buffer, _encoding, done) { hash.update(chunk); bytes += chunk.length; done(null, chunk); } });
           await pipeline(await entryStream(zip, entry), meter, createWriteStream(destination, { flags: 'wx' }));
           if (bytes !== expected.bytes || hash.digest('hex') !== expected.sha256) throw new UserInputError(`파일이 손상되었거나 바뀌었습니다: ${name}`);
+          const handle = await open(destination, 'r+');
+          try { await handle.sync(); } finally { await handle.close(); }
         }
       } finally { zip.close(); }
 
-      const { db } = checkStagedDatabase(join(staging, 'data', 'app.sqlite3'));
-      const warnings: string[] = [];
-      let counts: BackupCounts; let backupCardIds: string[]; let backupNames: string[];
-      try {
-        const assets = db.prepare('SELECT id, relative_path, sha256 FROM assets').all() as { id: string; relative_path: string; sha256: string }[];
-        const archivedAssets = new Set(manifest.files.map(file => file.path).filter(path => path !== DB_ENTRY));
-        for (const asset of assets) {
-          if (!ASSET_ENTRY.test(asset.relative_path)) throw new UserInputError('백업 데이터의 이미지 경로가 올바르지 않습니다.');
-          if (!archivedAssets.delete(asset.relative_path)) warnings.push(`이미지 파일이 백업에 없어 해당 카드는 대체 표시됩니다: ${basename(asset.relative_path)}`);
-          else if (manifest.files.find(file => file.path === asset.relative_path)!.sha256 !== asset.sha256) warnings.push(`이미지 내용이 기록과 달라 표시되지 않을 수 있습니다: ${basename(asset.relative_path)}`);
-        }
-        if (archivedAssets.size) throw new UserInputError('데이터베이스에 없는 이미지 파일이 백업에 들어 있습니다.');
-        counts = countLibrary(db);
-        backupCardIds = (db.prepare('SELECT id FROM card_definitions').all() as { id: string }[]).map(row => row.id);
-        backupNames = (db.prepare('SELECT name FROM card_definitions WHERE archived_at IS NULL').all() as { name: string }[]).map(row => row.name);
-      } finally { db.close(); }
+      const { counts, backupCardIds, backupNames, warnings, replaceBlocked } = validateRestoreData(staging, manifest);
       const current = countLibrary(this.store.db);
       const known = this.store.db.prepare('SELECT 1 FROM card_definitions WHERE id = ?');
       const currentNames = new Set((this.store.db.prepare('SELECT name FROM card_definitions WHERE archived_at IS NULL').all() as { name: string }[]).map(row => row.name));
@@ -247,11 +307,12 @@ export class BackupService {
         checks: [
           `파일 ${manifest.files.length}개의 크기와 SHA-256이 백업 설명과 일치합니다.`,
           '허용된 경로의 파일만 들어 있습니다(경로 순회·숨은 파일 없음).',
-          '데이터베이스 무결성·참조 관계 검사를 통과했습니다.',
+          '데이터베이스 무결성·참조 관계와 시작 설정을 확인했습니다.',
           manifest.schemaVersion < SCHEMA_VERSION ? `스키마 v${manifest.schemaVersion} 백업입니다. 복원 시 v${SCHEMA_VERSION}으로 마이그레이션합니다(사전 백업 포함).` : `현재와 같은 스키마 v${SCHEMA_VERSION}입니다.`,
         ],
-        warnings,
+        warnings, replaceBlocked,
       };
+      await writeFile(join(staging, 'manifest.json'), JSON.stringify(manifest), { flag: 'wx' });
       await writeFile(join(staging, 'preview.json'), JSON.stringify({ token, createdAt: new Date().toISOString(), fileName: preview.fileName }), { flag: 'wx' });
       return preview;
     } catch (error) {
@@ -312,9 +373,11 @@ export class BackupService {
 
   /** Schedule a full replacement. The swap itself runs at the next start, before the database is opened. */
   async scheduleReplace(token: string): Promise<string> {
-    this.staged(token);
+    const staging = this.staged(token);
+    const { replaceBlocked } = validateRestoreData(staging, readStagedManifest(staging));
+    if (replaceBlocked) throw new UserInputError(replaceBlocked);
     const pending = join(this.restoreRoot, 'pending.json');
-    await writeFile(pending, JSON.stringify({ token, requestedAt: new Date().toISOString() }));
+    publishRestoreRequest(pending, JSON.stringify({ token, requestedAt: new Date().toISOString() }), token);
     return join(this.userData, 'backups', 'replaced-<복원 시각>');
   }
 
@@ -379,39 +442,66 @@ export class BackupService {
   }
 }
 
-/**
- * Runs at start-up before the database is opened. Moves the current data aside (never deletes it)
- * and puts the staged backup in place. Any failure restores the original layout.
- */
-export function applyPendingRestore(userData: string): { notice?: string; warning?: string } {
+function validatePreviousProfile(userData: string): void {
+  const path = join(userData, DB_ENTRY);
+  if (!present(path)) {
+    const data = join(userData, 'data');
+    if ((present(data) && readdirSync(data).length) || present(path + '-wal'))
+      throw new Error('Previous database is missing.');
+    return;
+  }
+  const { db, version } = checkStagedDatabase(path);
+  const files: BackupManifest['files'] = [];
+  try {
+    const buffer = Buffer.allocUnsafe(MB);
+    for (const row of db.prepare('SELECT relative_path FROM assets').all()) {
+      const path = String(row.relative_path);
+      if (!ASSET_ENTRY.test(path)) throw new Error('Invalid previous asset path.');
+      const source = join(userData, path);
+      const info = present(source);
+      if (!info) continue;
+      if (!info.isFile()) throw new Error('Invalid previous asset file.');
+      const hash = createHash('sha256');
+      const fd = openSync(source, 'r');
+      try {
+        let bytes: number;
+        while ((bytes = readSync(fd, buffer))) hash.update(buffer.subarray(0, bytes));
+      } finally { closeSync(fd); }
+      files.push({ path, bytes: info.size, sha256: hash.digest('hex') });
+    }
+  } finally { db.close(); }
+  const { replaceBlocked } = validateRestoreData(userData, { schemaVersion: version, files }, false);
+  if (replaceBlocked) throw new Error(replaceBlocked);
+}
+
+/** Resolve a pending swap before any normal DB initialization or image cleanup. */
+export function applyPendingRestore(userData: string, initialize = () => new AppStore(userData).close()): { notice?: string; warning?: string } {
+  const recovered = recoverRestore(userData);
+  if (recovered) return recovered;
   const restoreRoot = join(userData, 'restore');
   const marker = join(restoreRoot, 'pending.json');
-  if (!existsSync(marker)) return {};
+  if (!present(marker)) return {};
   let token = '';
   try { token = String((JSON.parse(readFileSync(marker, 'utf8')) as { token?: unknown }).token ?? ''); } catch { /* handled below */ }
-  unlinkSync(marker); // Never loop on a broken request.
   const staging = join(restoreRoot, 'staging', token);
-  if (!/^[0-9a-f-]{36}$/.test(token) || !existsSync(join(staging, 'data', 'app.sqlite3'))) return { warning: '예약된 백업 복원을 찾을 수 없어 현재 데이터를 그대로 열었습니다.' };
-  const preserved = join(userData, 'backups', `replaced-${stamp()}`);
-  const items = [['data', 'data'], ['assets', 'assets'], [join('cache', 'thumbnails'), 'thumbnails']] as const;
-  const movedOut: [string, string][] = []; const movedIn: [string, string][] = [];
-  try {
-    mkdirSync(preserved, { recursive: true });
-    for (const [from, to] of items) {
-      const source = join(userData, from);
-      if (existsSync(source)) { renameSync(source, join(preserved, to)); movedOut.push([source, join(preserved, to)]); }
-    }
-    for (const name of ['data', 'assets']) {
-      const source = join(staging, name);
-      if (existsSync(source)) { renameSync(source, join(userData, name)); movedIn.push([join(userData, name), source]); }
-      else mkdirSync(join(userData, name), { recursive: true });
-    }
-    writeFileSync(join(preserved, 'README.txt'), `복원 전에 쓰던 데이터입니다 (${new Date().toISOString()}).\n되돌리려면 앱을 종료한 뒤 data, assets 폴더를 앱 데이터 폴더로 다시 옮기세요.\n`);
-    rmSync(staging, { recursive: true, force: true });
-    return { notice: `백업에서 복원했습니다. 이전 데이터는 ${preserved}에 보존했습니다.` };
-  } catch {
-    for (const [now, back] of movedIn.reverse()) { try { renameSync(now, back); } catch { /* keep going */ } }
-    for (const [original, moved] of movedOut.reverse()) { try { if (!existsSync(original)) renameSync(moved, original); } catch { /* keep going */ } }
-    return { warning: '백업 복원 중 파일을 옮기지 못해 원래 데이터로 되돌렸습니다. 다른 프로그램이 데이터 폴더를 쓰고 있는지 확인해 주세요.' };
+  if (!/^[0-9a-f-]{36}$/.test(token) || !present(join(staging, DB_ENTRY))) {
+    unlinkSync(marker);
+    return { warning: '예약된 백업 복원을 찾을 수 없어 현재 데이터를 그대로 열었습니다.' };
   }
+  try {
+    const manifest = readStagedManifest(staging);
+    verifyStagedFiles(staging, manifest);
+    const { replaceBlocked } = validateRestoreData(staging, manifest);
+    if (replaceBlocked) throw new UserInputError(replaceBlocked);
+    mkdirSync(join(staging, 'assets'), { recursive: true });
+    validatePreviousProfile(userData);
+  } catch (error) {
+    console.error('[restore-preflight]', error);
+    unlinkSync(marker);
+    return { warning: '예약된 백업 또는 기존 복구 사본의 무결성을 확인하지 못해 현재 데이터를 그대로 열었습니다.' };
+  }
+  return replaceProfile(userData, token, staging, `replaced-${stamp()}-${randomUUID().slice(0, 8)}`, () => {
+    initialize();
+    validatePreviousProfile(userData);
+  });
 }

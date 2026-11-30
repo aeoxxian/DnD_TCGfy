@@ -29,12 +29,12 @@ export function CardBatchTools({ids,visibleCount,scopeLabel,tags,decks,activeDec
         <p className="muted">라이브러리 원본을 휴지통으로 보내면 연결된 모든 덱에서 빠집니다. 확인 창에서 영향을 받는 덱을 볼 수 있으며 휴지통에서 기존 설정을 유지한 채 복원할 수 있습니다.</p>
   </fieldset>;
   const selectedIds=new Set(ids);
-  return <section className={`batch-tools${universalSelection?' universal-bulk':''}`} aria-label="카드 선택 관리">
+  return <section className={`batch-tools${universalSelection?' universal-bulk paper bulk-demo':''}`} aria-label="카드 선택 관리">
     {universalSelection ? <>
-      <section className="universal-bulk-cell" aria-label="선택 카드 일괄 작업" tabIndex={0}>
+      <section className="universal-bulk-cell bulk-cell" aria-label="선택 카드 일괄 작업" tabIndex={0}>
         <h3>선택 카드 일괄 작업</h3>{tagActions}{deckActions}
       </section>
-      <section className="universal-bulk-cell" aria-label="일괄 선택 카드 목록" tabIndex={0}>
+      <section className="universal-bulk-cell bulk-cell" aria-label="일괄 선택 카드 목록" tabIndex={0}>
         {status}
         {universalSelection.cards.length ? <table><thead><tr><th scope="col">선택</th><th scope="col">이름</th><th scope="col">유형</th><th scope="col">비용 상태</th><th scope="col">설명</th></tr></thead>
           <tbody>{universalSelection.cards.map(card=>{
@@ -46,7 +46,7 @@ export function CardBatchTools({ids,visibleCount,scopeLabel,tags,decks,activeDec
           </tr>;})}</tbody>
         </table> : <p>조건에 맞는 카드가 없습니다.</p>}
       </section>
-      <section className="universal-bulk-cell" aria-label="선택 및 원본 관리" tabIndex={0}>{selectionActions}{trashActions}</section>
+      <section className="universal-bulk-cell bulk-cell" aria-label="선택 및 원본 관리" tabIndex={0}>{selectionActions}{trashActions}</section>
     </> : <>{status}{selectionActions}<details><summary>선택 카드 일괄 작업</summary>{tagActions}{deckActions}{trashActions}</details></>}
     {action&&<BatchReview action={action} onClose={()=>setAction(undefined)} onSaved={onSaved}/>}{trashAction&&<TrashReview action={trashAction} onDone={onTrashed} onClose={()=>setTrashAction(undefined)}/>}
   </section>;

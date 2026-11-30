@@ -82,10 +82,10 @@ export function ProfileManager({library,onLibrary,onClose,onClass,cardBack,onPur
       <div className="inline-form">
         <label>관리할 캐릭터<select value={profile.id} disabled={busy} onChange={event=>setManagedId(event.target.value)}>{library.profiles.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
         {onClass&&profile.id===active&&<button onClick={onClass}>클래스·레벨 설정</button>}
-        <button disabled={busy} onClick={()=>setDeletion({kind:'profile',id:profile.id,name:profile.name})}>캐릭터 삭제</button>
+        <button data-ui-risk disabled={busy} onClick={()=>setDeletion({kind:'profile',id:profile.id,name:profile.name})}>캐릭터 삭제</button>
       </div>
       <h3 className="manager-subtitle">{profile.name}의 덱</h3>
-      <ul className="deck-list">{decks.map(deck=><li key={deck.id}><strong>{deck.name}</strong><span>{deck.cardIds.length}장</span><button disabled={busy} aria-label={`${deck.name} 삭제`} onClick={()=>setDeletion({kind:'deck',id:deck.id,name:deck.name})}>덱 삭제</button></li>)}</ul>
+      <ul className="deck-list">{decks.map(deck=><li key={deck.id}><strong>{deck.name}</strong><span>{deck.cardIds.length}장</span><button data-ui-risk disabled={busy} aria-label={`${deck.name} 삭제`} onClick={()=>setDeletion({kind:'deck',id:deck.id,name:deck.name})}>덱 삭제</button></li>)}</ul>
       <form className="inline-form" onSubmit={event=>{event.preventDefault();void perform(()=>window.desktop.createDeck({characterId:profile.id,name:deckName}),()=>setDeckName(''));}}>
         <label>새 덱 이름<input required maxLength={100} value={deckName} disabled={busy} onChange={event=>setDeckName(event.target.value)}/></label><button disabled={busy}>덱 만들기</button>
       </form>

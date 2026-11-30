@@ -38,26 +38,21 @@ else {
   app.on('second-instance', () => { if (mainWindow?.isMinimized()) mainWindow.restore(); mainWindow?.focus(); });
   app.whenReady().then(async () => {
     // A replacement restore is swapped in before the database is opened (never while it is in use).
-    const restored = applyPendingRestore(app.getPath('userData'));
-    store = new AppStore(app.getPath('userData'));
+    const restored = applyPendingRestore(dataPath);
+    store = new AppStore(dataPath);
     const backup = new BackupService(store, app.getVersion());
     const startupNotices: string[] = []; const startupWarnings: string[] = [];
     if (restored.notice) startupNotices.push(restored.notice);
     if (restored.warning) startupWarnings.push(restored.warning);
-    backup.cleanupStale();
-    try { if (backup.autoSnapshot()) startupNotices.push('오늘의 자동 백업(데이터베이스 스냅샷)을 만들었습니다.'); }
-    catch (error) { console.error('[auto-backup]', error); startupWarnings.push('자동 백업을 만들지 못했습니다. 저장 공간을 확인해 주세요. 데이터는 그대로입니다.'); }
     const library = new LibraryStore(store);
     const assets = new AssetService(app.getPath('userData'), library);
+    await assets.recoverIncoming().catch(error => console.error('[image-write-cleanup]', error));
     const resources = new ResourceStore(store);
     const exchange = new DeckExchange(library, resources, assets);
     const registration = new RegistrationStore(store, library, resources);
     const edits = new EditStore(store);
     const trash = new TrashStore(store);
     const cleanup = new AssetCleanup(store,assets);
-    await cleanup.run();
-    // Read settings now: corrupted persisted settings stop startup without resetting data.
-    store.getSettings();
     const ses = session.defaultSession;
     ses.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
     ses.setPermissionCheckHandler(() => false);
@@ -179,6 +174,13 @@ else {
     mainWindow.webContents.on('will-attach-webview', event => event.preventDefault());
     mainWindow.once('ready-to-show', () => mainWindow?.show());
     await mainWindow.loadURL(development ? DEV_URL : APP_URL);
+    if (!restored.warning) {
+      try { backup.cleanupStale(); }
+      catch (error) { console.error('[backup-cleanup]', error); }
+      try { if (backup.autoSnapshot()) startupNotices.push('오늘의 자동 백업(데이터베이스 스냅샷)을 만들었습니다.'); }
+      catch (error) { console.error('[auto-backup]', error); startupWarnings.push('자동 백업을 만들지 못했습니다. 저장 공간을 확인해 주세요. 데이터는 그대로입니다.'); }
+      await cleanup.run().catch(error => console.error('[startup-image-cleanup]', error));
+    }
   }).catch(error => {
     console.error('Startup failed:', error);
     dialog.showErrorBox('DnD TCG-fy · 시작 오류', `${error instanceof Error ? error.message : '앱을 열 수 없습니다.'}\n기존 데이터는 초기화하지 않았습니다.`);

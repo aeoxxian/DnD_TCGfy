@@ -3,7 +3,7 @@ import { RegistrationRules, type RegistrationKind } from './RegistrationRules';
 import { AdvancedCardCostEditor } from './CardCostEditor';
 import type { ResourceController } from './ResourcePanel';
 import { buildBasicRule, describeUseRules, emptyBasicRule, type BasicRuleDraft } from '../shared/use-rules';
-import { useState, useRef, type FormEvent, type DragEvent } from 'react';
+import { useState, useRef, type FormEvent, type DragEvent, type RefObject } from 'react';
 import { cardDraftSchema, type CardDefinition, type CardDraft, type Tag, type AssetPreview, type Library, type RegistrationTarget, type CastOption, type RegistrationTemplate } from '../shared/contracts';
 import { ACTION_NAMES, KIND_NAMES, RANGE_NAMES, ROLE_NAMES, normalizeText } from '../shared/library';
 import { Modal } from './Modal';
@@ -34,7 +34,7 @@ function batchItemsFor(added: BatchAsset[], before: BatchAsset[]): Record<string
   return items;
 }
 
-export function CardEditor({ card, initialAssets = [], tags, onLibrary, onClose, registrationTarget = null, targetLabel, controller, characterId, characterName, templates = [], onTemplates }: { card?: CardDefinition; initialAssets?: AssetPreview[]; tags: Tag[]; onLibrary: (library: Library) => void; onClose: () => void; registrationTarget?: RegistrationTarget | null; targetLabel?: string; controller?: ResourceController; characterId?: string; characterName?: string; templates?: RegistrationTemplate[]; onTemplates?: (templates: RegistrationTemplate[]) => Promise<boolean> }) {
+export function CardEditor({ card, initialAssets = [], tags, onLibrary, onClose, registrationTarget = null, targetLabel, controller, characterId, characterName, templates = [], onTemplates, universal = false, focusFallback }: { card?: CardDefinition; initialAssets?: AssetPreview[]; tags: Tag[]; onLibrary: (library: Library) => void; onClose: () => void; registrationTarget?: RegistrationTarget | null; targetLabel?: string; controller?: ResourceController; characterId?: string; characterName?: string; templates?: RegistrationTemplate[]; onTemplates?: (templates: RegistrationTemplate[]) => Promise<boolean>; universal?: boolean; focusFallback?: RefObject<HTMLButtonElement | null> }) {
   const [target] = useState(registrationTarget);
   const [destinationLabel] = useState(targetLabel);
   const [draft, setDraft] = useState<CardDraft>(() => ({ ...draftFromCard(card), ...(!card && initialAssets.length === 1 ? { name: initialAssets[0].name } : {}) }));
@@ -188,10 +188,12 @@ export function CardEditor({ card, initialAssets = [], tags, onLibrary, onClose,
       onLibrary(result.value); finish();
     } catch { setError('카드를 저장하지 못했습니다. 기존 카드는 유지됩니다.'); } finally { saving.current=false;setBusy(false); }
   }
+  let advancedEditor;
   if(advancedOpen){
     const snapshot={...(controller?.snapshot??{characterId:characterId??'registration',revision:0,resources:[],templates:[],bindings:[],events:[],warnings:[]}),resources:ruleResources,bindings:(proposal?.bindings??[]).map(binding=>({...binding,id:binding.costKey,cardId:ruleCard.id,characterId:characterId??'registration'}))};
     const draftController:ResourceController={...(controller??{busy:false,error:'',perform:async()=>false,refresh:async()=>{}}),snapshot};
-    return <AdvancedCardCostEditor card={{...ruleCard,castOptions:proposal?.castOptions??ruleCard.castOptions}} controller={draftController} initialScope={ruleScope} libraryOnly={!characterId} onSaved={async()=>{}} onClose={()=>setAdvancedOpen(false)} onBasic={()=>setAdvancedOpen(false)} onDraft={value=>{setAdvancedRules(value);setRuleScope(value.scope);setRuleKind('advanced');setAdvancedOpen(false);}}/>;
+    advancedEditor = <AdvancedCardCostEditor card={{...ruleCard,castOptions:proposal?.castOptions??ruleCard.castOptions}} controller={draftController} initialScope={ruleScope} libraryOnly={!characterId} onSaved={async()=>{}} onClose={()=>setAdvancedOpen(false)} onBasic={()=>setAdvancedOpen(false)} onDraft={value=>{setAdvancedRules(value);setRuleScope(value.scope);setRuleKind('advanced');setAdvancedOpen(false);}}/>;
+    if (!universal) return advancedEditor;
   }
   const locked = busy || batchRunning;
   const single = !card && assets.length === 1 ? assets[0] : undefined;
@@ -220,12 +222,15 @@ export function CardEditor({ card, initialAssets = [], tags, onLibrary, onClose,
   const deckLink = !card && (target
     ? <label className="checkbox-line deck-link"><input type="checkbox" checked={linkDeck} disabled={locked} onChange={event => setLinkDeck(event.target.checked)}/>등록하면 ‘{destinationLabel ?? '선택한 덱'}’에 넣기</label>
     : <p className="deck-link muted">활성 덱이 없어 라이브러리에만 등록합니다. 상단에서 캐릭터를 고르면 그 덱에 바로 넣을 수 있습니다.</p>);
-  return <Modal title={card ? '카드 정보 수정' : '카드 등록'} onClose={() => { if (!busy && !batchRunning) finish(); }} wide>
-    <form className={`card-editor v13-editor ${multiple ? 'is-batch' : ''}`} onSubmit={event => void submit(event)} aria-busy={locked}>
+  return <Modal universal={universal} focusFallback={focusFallback} title={card ? '카드 정보 수정' : '카드 등록'} onClose={() => { if (!busy && !batchRunning) finish(); }} wide>
+    <form className={`card-editor v13-editor${!card ? ' is-registration' : ''}${multiple ? ' is-batch' : ''}`} onSubmit={event => void submit(event)} aria-busy={locked}>
       <div className="editor-layout">
         <aside className="editor-preview-column" aria-label="카드 미리보기">
           <div className="editor-preview" onDragOver={event => event.preventDefault()} onDrop={drop}>
-            {previewMode === 'illustration' && (previewImage?.thumbnailUrl || draft.imageAssetId) ? <CardFace card={{ ...ruleCard, ...previewInfo, castOptions: previewInfo.castOptions ?? ruleCard.castOptions, imageMode: 'illustration', imageAssetId: previewImage?.thumbnailUrl ? previewImage.id : draft.imageAssetId }} original={!!card && !previewImage}/>
+            {universal && !(multiple && !focused && pickedImages.length > 0) ? <div className="p6-board-root universal-card-scope">
+              <div className="card"><CardFace universal card={{ ...ruleCard, ...previewInfo, imageMode: previewMode,
+                imageAssetId: previewImage?.thumbnailUrl ? previewImage.id : draft.imageAssetId, castOptions: previewInfo.castOptions ?? ruleCard.castOptions }}/></div>
+            </div> : previewMode === 'illustration' && (previewImage?.thumbnailUrl || draft.imageAssetId) ? <CardFace card={{ ...ruleCard, ...previewInfo, castOptions: previewInfo.castOptions ?? ruleCard.castOptions, imageMode: 'illustration', imageAssetId: previewImage?.thumbnailUrl ? previewImage.id : draft.imageAssetId }} original={!!card && !previewImage}/>
               : previewMode !== 'none' && previewImage?.thumbnailUrl ? <img src={previewImage.thumbnailUrl} alt={replacement ? '교체 이미지 미리보기' : focused ? `${names[focused.id] ?? focused.name} 등록 미리보기` : `${nameValue || previewImage.name} 등록 미리보기`} draggable={false}/>
               : multiple && !focused && pickedImages.length > 0 && previewMode !== 'none' ? <div className="editor-preview-stack" role="img" aria-label={`이미지 ${pickedImages.length}장`}>{pickedImages.slice(0, 3).map(asset => <img key={asset.id} src={asset.thumbnailUrl} alt="" draggable={false}/>)}</div>
               : previewMode !== 'none' && card?.imageAssetId ? <CardFace card={{...card,...draft, castOptions:card.castOptions}} original/>
@@ -286,6 +291,7 @@ export function CardEditor({ card, initialAssets = [], tags, onLibrary, onClose,
       </>}
       {multiple && error && <p className="error-banner" role="alert">{error}</p>}
     </form>
+    {advancedEditor}
     {resourceFormOpen&&<NewResourceDialog initial={newResource} ruleKind={ruleKind==='points'?'points':'uses'} resources={controller?.snapshot?.resources??[]} characterName={characterName} onCancel={()=>setResourceFormOpen(false)} onPickExisting={id=>{updateRule({resourceId:id});setResourceFormOpen(false);}} onCreate={(created,kind)=>{setNewResource(created);chooseRule(kind);updateRule({resourceId:created.draftId});setResourceFormOpen(false);}}/>}
   </Modal>;
 }

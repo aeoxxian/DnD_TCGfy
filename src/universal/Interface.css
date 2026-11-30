@@ -1,0 +1,462 @@
+/* Shared Universal presentation for dialogs, popovers and select pickers. */
+.universal-ui, .p6-board-root, .universal-select::picker(select) {
+  --ui-ink: #3a2819;
+  --ui-muted: #63472f;
+  --ui-warning: #702e25;
+  --ui-disabled: #5b412b;
+  --ui-brass: #9a7040;
+  --ui-paper: #eed9b4;
+  --ui-line: #9a70405c;
+  --ui-glow: 0 0 2px #f4d198, 0 0 5px #e0bb6e, 0 0 9px #e0bb6e80, inset 0 0 3px #e0bb6e80;
+}
+
+dialog.modal.universal-ui[open] {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(660px, calc(100% - 28px));
+  max-height: calc(100dvh - 32px);
+  padding: 8px;
+  overflow: hidden;
+  border: 1px solid #80603e;
+  border-radius: 9px;
+  color: var(--ui-ink);
+  background: #281a11 url('../assets/universal-board/v113-wood.png') center / 540px;
+  box-shadow: 0 12px 36px #090401d9, inset 0 0 0 2px #d3a4654a;
+  color-scheme: light;
+}
+dialog.modal-wide.universal-ui[open] { width: min(1000px, calc(100% - 28px)); }
+dialog.modal.universal-ui::backdrop { background: #100905ba; }
+dialog.modal.universal-ui > .modal-heading {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(45px,1fr) minmax(0,4fr) minmax(45px,1fr);
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 5px 7px 8px;
+  color: #f5e3c2;
+  background: #251a13 url('../assets/universal-board/v113-brown.png') center / 400px;
+  border: 1px solid #755331;
+  border-radius: 5px 5px 0 0;
+}
+dialog.modal.universal-ui > .modal-heading::before,
+dialog.modal.universal-ui > .modal-heading::after { content: none; }
+dialog.modal.universal-ui > .modal-heading h2 {
+  grid-column: 2;
+  justify-self: center;
+  margin: 0;
+  padding: 7px 26px;
+  min-width: min(160px,100%);
+  max-width: min(100%, 340px);
+  text-align: center;
+  overflow-wrap: anywhere;
+  color: #2c1b10;
+  font: 700 15px/1.35 'Malgun Gothic', sans-serif;
+  background: url('../assets/universal-board/n5/C7-main.png') center / 100% 100% no-repeat;
+  filter: drop-shadow(1px 2px 1px #080402d0) drop-shadow(2px 4px 3px #08040285);
+}
+dialog.modal.universal-ui > .modal-heading button { grid-column: 3; justify-self: end; }
+.universal-dialog-body {
+  position: relative;
+  isolation: isolate;
+  min-height: 0;
+  overscroll-behavior: contain;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  padding: clamp(12px,2vw,22px);
+  background: #ead6b4 url('../assets/universal-board/v113-paper.png') center / 880px auto;
+}
+dialog.modal.universal-ui::after {
+  content: '';
+  position: absolute;
+  inset: 8px;
+  pointer-events: none;
+  border: 12px solid transparent;
+  border-image: url('../assets/universal-board/p53-paper-edge.png') 18 22 20 stretch;
+}
+.universal-dialog-body { scrollbar-width: thin; scrollbar-color: #8b633e #d8bb8d; }
+/* The four reviewed surfaces keep their accepted control styling. */
+@scope (dialog.modal.universal-ui) to (dialog) {
+  :scope:not([data-universal-reviewed]) :is(.muted,.manager-help,.selection-hint,.settings-note,.batch-counts) { color: var(--ui-muted); }
+  :scope:not([data-universal-reviewed]) :is(h3,h4,legend,strong,summary) { color: var(--ui-ink); }
+  :scope:not([data-universal-reviewed]) :is(fieldset,.management-sections section,.drop-zone,.batch-row,.back-group) {
+    min-inline-size: 0;
+    border-color: #a980535c;
+    background: #fff2d72e;
+  }
+  :scope:not([data-universal-reviewed]) :is(.management-sections section,.drop-zone,.batch-row) { border-radius: 4px; }
+  :scope:not([data-universal-reviewed]) :is(.editor-fields,.form-field,.management-sections section) { min-width: 0; }
+  :scope:not([data-universal-reviewed]) :is(input:not([type=checkbox],[type=radio],[type=file],[type=color]),textarea,select) {
+    max-width: 100%;
+    color: var(--ui-ink);
+    background: #fff0d3;
+    border: 1px solid #9b7952;
+    border-radius: 4px;
+    box-shadow: inset 0 1px 2px #50321628;
+  }
+  :scope:not([data-universal-reviewed]) :is(input[type=checkbox],input[type=radio]) { accent-color: #80572c; }
+  :scope:not([data-universal-reviewed]) :is(button,.file-button) {
+    color: #fff0d3;
+    background: linear-gradient(#302215d9,#1d130deb), url('../assets/universal-board/v113-brown.png') center / 260px;
+    border: 1px solid #a07848;
+    border-radius: 5px;
+    box-shadow: inset 0 1px #d5ae7270, 0 2px 2px #2a15074a;
+  }
+  :scope:not([data-universal-reviewed]) :is(button.primary,button[type=submit]) {
+    color: #fff1d5;
+    background: linear-gradient(165deg,#7a351f,#4d2318 69%,#361a12);
+    border-color: #a87348;
+    box-shadow: inset 0 1px #e4a67480, 0 2px 2px #2a150760;
+  }
+  :scope:not([data-universal-reviewed]) .modal-actions .primary:not(:disabled)::before {
+    content: ''; display: inline-block; width: 15px; height: 15px; margin-inline-end: 5px; vertical-align: -2px;
+    background: url('../assets/universal-board/use-seal.png') center / contain no-repeat;
+  }
+  :scope:not([data-universal-reviewed]) :is(button.danger,button.trash-move) {
+    color: #55251b;
+    background: #f0d2b8;
+    border-color: #99523a;
+    box-shadow: none;
+  }
+  :scope:not([data-universal-reviewed]) button:disabled {
+    opacity: 1;
+    color: #654d38;
+    background: #d8c3a8;
+    border-color: #a78865;
+    box-shadow: none;
+  }
+  :scope:not([data-universal-reviewed]) button[aria-pressed=true]:not(:disabled) {
+    color: var(--ui-ink);
+    background: #dfbc82;
+    box-shadow: inset 0 0 0 1px #9b7952;
+  }
+  :scope:not([data-universal-reviewed]) button:not(:disabled):hover,
+  :scope:not([data-universal-reviewed]) :is(button,input,textarea,select,summary):focus-visible,
+  :scope:not([data-universal-reviewed]) :is(.file-button,.back-option):has(:focus-visible) {
+    outline: 1.5px solid #ad7641;
+    outline-offset: 1px;
+    box-shadow: var(--ui-glow);
+  }
+  :scope:not([data-universal-reviewed]) :is(.rule-kind > label,.registration-rule-types label):has(input:checked) {
+    border-color: #966732;
+    background: #eed2a1;
+  }
+  :scope:not([data-universal-reviewed]) button.slot-swatch {
+    color: white;
+    background: var(--swatch);
+    border: 1px solid var(--ui-brass);
+    border-radius: 50%;
+    box-shadow: inset 0 1px 2px #fff7, 0 1px 2px #2a15074a;
+  }
+  :scope:not([data-universal-reviewed]) button.slot-swatch[aria-checked=true] { outline: 2px solid #6b4926; outline-offset: 1px; }
+  :scope:not([data-universal-reviewed]) button.slot-swatch:not(:disabled):is(:hover,:focus-visible) { box-shadow: var(--ui-glow); }
+  :scope:not([data-universal-reviewed]) button.slot-swatch:disabled { opacity: .62; }
+  :scope:not([data-universal-reviewed]) .back-options { gap: 14px; }
+  :scope:not([data-universal-reviewed]) .back-option { color: var(--ui-ink); }
+  :scope:not([data-universal-reviewed]) .back-option.is-checked { border-color: #966732; background: #eed2a1; box-shadow: inset 0 0 0 1px #bc8d50; }
+  .universal-ui .universal-card-scope { height: auto; width: 100%; overflow: visible; }
+  .universal-ui .universal-card-scope .card { width: 100%; max-width: min(230px,45dvh); margin-inline: auto; }
+  .universal-ui .universal-card-scope .card-face { border: 0; }
+  /* The embedded board root must take the height of the card, not the viewport. */
+  :scope .is-registration .universal-card-scope { height: auto; overflow: visible; }
+  :scope .is-registration .editor-preview-column {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    top: 0;
+  }
+  :scope .is-registration .batch-actions-bar { margin-inline: calc(-1 * clamp(12px, 2vw, 22px)); }
+}
+@media (max-height: 700px), (max-width: 760px) {
+  /* Let the shared dialog body scroll the whole group when it cannot fit at once. */
+  dialog.modal.universal-ui .is-registration .editor-preview-column { position: static; }
+}
+@media (max-width: 760px) {
+  dialog.modal.universal-ui .is-registration .editor-preview { width: min(120px, 100%); }
+}
+@media (max-height: 560px) {
+  dialog.modal.universal-ui[open] { max-height: calc(100dvh - 20px); }
+  dialog.modal.universal-ui .universal-dialog-body { padding: 10px 14px; }
+  dialog.modal.universal-ui .is-registration .batch-actions-bar { margin-inline: -14px; }
+}
+
+/* Chromium's customizable select keeps native field state, option navigation and form semantics. */
+.p6-board-root .card-use .slot-level-select {
+  color-scheme: light;
+  color: #3a2819;
+  background-color: #f2dfb8;
+  border-color: #8b633e;
+}
+.p6-board-root .card-use .slot-level-select:not(:disabled):is(:hover,:focus-visible) {
+  background-color: #f8e8c8;
+}
+.p6-board-root .card-use .slot-level-select:disabled {
+  opacity: 1;
+  color: #5b412b;
+  background-color: #e2cca5;
+}
+
+dialog.modal.universal-ui .universal-select:focus-visible {
+  outline: 1.5px solid #f0ca86;
+  outline-offset: 1px;
+  box-shadow: var(--ui-glow);
+}
+@supports selector(::picker(select)) {
+  .p6-board-root .choice .universal-select,
+  .universal-ui select, .p6-board-root select,
+  .universal-select::picker(select), .universal-ui select::picker(select), .p6-board-root select::picker(select) { appearance: base-select; }
+  .p6-board-root .choice .universal-select {
+    display: block;
+  }
+  .p6-board-root .choice .universal-select::picker-icon { display: none; }
+  .universal-select::picker(select), .universal-ui select::picker(select), .p6-board-root select::picker(select) {
+    min-width: min(160px,80vw);
+    max-width: min(410px,calc(100vw - 20px));
+    max-height: min(280px,50dvh);
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #8b633e #d8bb8d;
+    padding: 4px;
+    color: #3a2819;
+    background: #eed9b4 url('../assets/universal-board/v113-paper.png') center / 520px;
+    border: 1px solid #9a7040;
+    border-radius: 5px;
+    box-shadow: 0 4px 10px #1c1009a8;
+    color-scheme: light;
+  }
+  .p6-board-root .choice .universal-select::picker(select) {
+    box-sizing: border-box;
+    width: anchor-size(width);
+    min-width: 0;
+    max-width: calc(100vw - 20px);
+    margin: 0;
+    position-area: block-end span-inline-end;
+    justify-self: start;
+    position-try-fallbacks: flip-block, flip-inline;
+  }
+  .p6-board-root .choice .universal-select option, :is(.universal-ui,.p6-board-root) select option {
+    color: #3a2819;
+    background: transparent;
+    padding: 5px 7px;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .p6-board-root .choice .universal-select option:checked, :is(.universal-ui,.p6-board-root) select option:checked { background: #dfbc82; }
+  .p6-board-root .choice .universal-select option {
+    position: relative;
+    display: block;
+    text-align: start;
+    padding-inline-end: 25px;
+  }
+  .p6-board-root .choice .universal-select option::checkmark {
+    position: absolute;
+    inset-inline-end: 7px;
+    inset-block-start: 50%;
+    transform: translateY(-50%);
+  }
+  .p6-board-root .choice .universal-select option:is(:hover,:focus-visible),
+  :is(.universal-ui,.p6-board-root) select option:is(:hover,:focus-visible) { background: #edd2a7; outline: 1px solid #996533; outline-offset: -1px; }
+  .p6-board-root .card-use .slot-level-select option:disabled {
+    opacity: 1;
+    color: #5b412b;
+    background: #e2cca5;
+    outline: none;
+  }
+}
+@media (forced-colors: active) {
+  dialog.modal.universal-ui :is(button,input,textarea,select,summary):focus-visible,
+  .p6-board-root .choice .universal-select:focus-visible { outline-color: Highlight; box-shadow: none; }
+}
+
+@scope (dialog.modal.universal-ui) to (dialog) {
+  :scope :is(.modal-actions,.editor-advanced,.registration-rules,.use-rule-advanced,.advanced-rule-editor,
+    .class-change-preview,.tag-row,.module-row,.deck-list li,.import-row,.change-list li,.use-history-list li,
+    .resource-history li,.backup-section,.profile-section) { border-color: var(--ui-line); }
+  :scope :is(.resource-note,.cost-row,.casting-options,.rule-save-preview,.registration-summary,.registration-note,
+    .inline-confirm,.legacy-use-rules,.rule-help,.homebrew-rule,.cost-option,.editor-checks,.trash-row,.batch-tools,
+    .cleanup-notice,.deck-membership,.card-back-entry,.restore-preview,.rule-kind > label,.registration-rule-types label) {
+    color: var(--ui-ink);
+    background: #fff2d74d;
+    border-color: var(--ui-line);
+  }
+  :scope :is(.manager-help,.form-hint,.class-summary,.unlimited-resource,.rule-hint,.backup-facts dt) { color: var(--ui-muted); }
+  :scope :is(.resource-error,.import-errors,.error-banner,[role=alert]) {
+    color: #66291b;
+    background: #f0d2b8;
+    border-color: #99523a;
+  }
+  :scope :is(.import-list,.batch-table-scroll,.original-image-scroll,.deck-membership ul) {
+    scrollbar-width: thin;
+    scrollbar-color: #8b633e #d8bb8d;
+  }
+  :scope .library-actions {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: 8px;
+    max-width: 320px;
+    margin-inline: auto;
+  }
+  :scope :is(.backup-path,.backup-result,.deck-exchange-result,.registration-summary) {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+  :scope .backup-manager { display: grid; gap: 14px; }
+  :scope .backup-section { padding-bottom: 14px; border-bottom: 1px solid var(--ui-line); }
+  :scope .backup-facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit,minmax(min(160px,100%),1fr));
+    gap: 8px 16px;
+  }
+  :scope .backup-facts dd { margin: 3px 0 0; }
+  :scope .backup-compare :is(th, td) { border-bottom: 1px solid var(--ui-line); padding: 4px 8px; }
+  :scope .restore-mode label { display: flex; align-items: start; gap: 8px; margin-block: 8px; }
+  :scope .restore-mode small { display: block; color: var(--ui-muted); }
+  :scope :is(.deck-exchange-import,.deck-exchange-result) { border-top: 1px solid var(--ui-line); margin-top: 14px; }
+  :scope .deck-exchange-export > button { margin-inline-end: 8px; }
+  :scope :is(.deck-list li,.module-row) { align-items: center; flex-wrap: wrap; gap: 8px 12px; padding-block: 10px; }
+  :scope :is(.deck-list li > strong,.deck-list li > span:first-child,.module-row > div:first-of-type) {
+    flex: 1 1 120px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  :scope :is(.deck-list button,.module-row button,.library-actions button) { min-block-size: 32px; margin: 0; }
+  :scope .module-row > div:last-child:not(:first-of-type) { display: flex; flex-wrap: wrap; gap: 6px; }
+  :scope .inline-form:has(button[data-ui-risk]) { flex-wrap: wrap; }
+  :scope .inline-form:has(button[data-ui-risk]) > label { flex-basis: 140px; }
+  :scope button[data-ui-risk]:not(:disabled) {
+    color: #55251b;
+    background: #f0d2b8;
+    border-color: #99523a;
+    box-shadow: none;
+  }
+  :scope button[data-ui-risk]:not(:disabled):is(:hover,:focus-visible) { box-shadow: var(--ui-glow); }
+}
+
+.p6-board-root :is(.theme-menu,.extra-filters-panel,.pile-menu) {
+  position: fixed;
+  box-sizing: border-box;
+  overflow: auto;
+  max-height: calc(100dvh - 24px);
+  max-width: calc(100vw - 24px);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #8b633e #d8bb8d;
+  padding: 8px;
+  white-space: normal;
+  color: var(--ui-ink);
+  color-scheme: light;
+  background: var(--ui-paper) url('../assets/universal-board/v113-paper.png') center / 520px;
+  border: 1px solid var(--ui-brass);
+  border-radius: 5px;
+  box-shadow: 0 4px 10px #1c1009a8;
+}
+.p6-board-root .theme-menu { width: min(410px,calc(100vw - 24px)); }
+.p6-board-root :is(.theme-menu-heading,.extra-filters-head) { padding: 4px 6px; border-bottom: 1px solid var(--ui-line); }
+.p6-board-root :is(.theme-menu-note,.filter-help,.filter-summary) { color: var(--ui-muted); font-size: 12px; }
+.p6-board-root .theme-menu .theme-option {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr) 16px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 4px;
+  padding: 5px 7px;
+  text-align: start;
+  color: var(--ui-ink);
+  background: transparent;
+  border: 1px solid transparent;
+  box-shadow: none;
+}
+.p6-board-root .theme-menu .theme-option-text { grid-column: 2; text-align: left; }
+.p6-board-root .theme-menu .metal-check { grid-column: 3; justify-self: end; }
+.p6-board-root .theme-menu .theme-option small { display: block; color: var(--ui-muted); }
+.p6-board-root .theme-menu .theme-option[aria-checked=true] { background: #dfbc82; border-color: var(--ui-line); }
+.p6-board-root .theme-menu .theme-option:disabled { opacity: .62; }
+.p6-board-root .theme-menu .theme-option:not(:disabled):is(:hover,:focus-visible) { background: #edd2a7; }
+.p6-board-root .extra-filters-panel { width: min(430px,calc(100vw - 24px)); }
+.p6-board-root .extra-filters-head {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: center;
+  gap: 4px 8px;
+}
+.p6-board-root .extra-filters-head strong { font-weight: 700; }
+.p6-board-root .extra-filters-head .filter-summary { grid-column: 1 / -1; margin: 0; }
+.p6-board-root .extra-filters-panel fieldset {
+  min-inline-size: 0;
+  margin: 12px 0 0;
+  padding: 0;
+  border-color: var(--ui-line);
+}
+.p6-board-root .extra-filters-panel legend { font-weight: 700; margin: 0 0 6px; }
+.p6-board-root .extra-filters-panel .filter-help { margin: 6px 0 0; }
+.p6-board-root .extra-filters-panel :is(legend,strong) { color: var(--ui-ink); }
+.p6-board-root .extra-filters-panel :is(.muted,.filter-summary,.filter-help) { color: var(--ui-muted); }
+.p6-board-root :is(.detail,.ledger,.extra-filters-panel) :is(.resource-error,[role=alert]) { color: var(--ui-warning); }
+.p6-board-root :is(.extra-filters-panel,.pile-menu,.ledger :is(.resource-expanded,.history-actions)) button,
+.p6-board-root .detail .exception-button {
+  color: #fff0d3;
+  background: linear-gradient(#302215d9,#1d130deb), url('../assets/universal-board/v113-brown.png') center / 260px;
+  border: 1px solid #a07848;
+  border-radius: 5px;
+}
+.p6-board-root :is(.extra-filters-panel,.pile-menu,.ledger :is(.resource-expanded,.history-actions)) button:disabled,
+.p6-board-root .detail .exception-button:disabled {
+  color: var(--ui-disabled); background: #d8c3a8; border-color: #a78865; opacity: 1;
+}
+.p6-board-root :is(.theme-menu,.extra-filters-panel,.pile-menu,.ledger :is(.resource-expanded,.history-actions)) button:not(:disabled):is(:hover,:focus-visible),
+.p6-board-root .detail .exception-button:not(:disabled):is(:hover,:focus-visible) {
+  outline: 1.5px solid #ad7641;
+  outline-offset: -1px;
+  box-shadow: var(--ui-glow);
+}
+.p6-board-root .ledger .resource-expanded {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: start;
+  gap: 4px 6px;
+  margin: 0 3px 6px;
+  padding: 6px;
+  border: 1px solid var(--ui-line);
+  border-block-start: 0;
+  background: #af8a5617;
+  color: var(--ui-muted);
+}
+.p6-board-root .ledger .resource-expanded p {
+  grid-column: 1; margin: 0; overflow-wrap: anywhere; color: var(--ui-muted);
+}
+.p6-board-root .ledger .resource-expanded .resource-priority {
+  grid-area: 1 / 2 / span 2;
+  margin: 0;
+  padding: 2px 5px;
+  color: var(--ui-ink);
+  background: #eed9b4;
+}
+.p6-board-root .ledger .resource-expanded .resource-priority[aria-pressed=true] {
+  background: #dfbc82;
+  border-color: #76502c;
+}
+.p6-board-root .ledger .resource-expanded .resource-adjust {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 26px 26px minmax(0,1fr);
+  gap: 4px;
+  margin: 0;
+  padding-block-start: 4px;
+  border-block-start: 1px solid var(--ui-line);
+}
+.p6-board-root .ledger .resource-adjust button {
+  display: grid;
+  place-items: center;
+  height: 26px;
+  min-width: 0;
+  margin: 0;
+  padding: 0 2px;
+  line-height: 1;
+}
+.p6-board-root .ledger .resource-adjust button[aria-label] { font-size: 16px; }
+.p6-board-root .ledger .resource-expanded button:not(:disabled):active { filter: brightness(.85); }
+dialog.image-lightbox.universal-lightbox { background: #100905ed; }

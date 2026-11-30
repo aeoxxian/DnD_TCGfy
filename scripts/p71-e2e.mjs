@@ -7,7 +7,7 @@ import { openManagement } from './navigation-helpers.mjs';
 
 const artifacts=resolve('artifacts');
 await mkdir(artifacts,{recursive:true});
-const run=await mkdtemp(join(artifacts,'p71-windows-'));
+const run=await mkdtemp(join(artifacts,'p7-r1-windows-'));
 const profile=join(run,'isolated-profile');
 const fallback=join(run,'art.png');
 const reference=resolve('artifacts/p70-audit/preview/assets/demo-art-1.png');
@@ -30,7 +30,21 @@ async function launch(){
   page=await app.firstWindow();
   page.setDefaultTimeout(15000);
   page.on('pageerror',error=>errors.push(error.message));
-  await page.locator('.board').waitFor();
+  await page.locator('.board, .p6-board').waitFor();
+  await page.addInitScript(() => {
+    window.approvedAudioStarts = [];
+    const gains = new WeakMap();
+    const connect = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = function (...args) {
+      if (this instanceof AudioBufferSourceNode && args[0] instanceof GainNode) gains.set(this, args[0]);
+      return Reflect.apply(connect, this, args);
+    };
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      window.approvedAudioStarts.push({gain:gains.get(this)?.gain.value,sampleRate:this.buffer?.sampleRate,length:this.buffer?.length});
+      return Reflect.apply(start, this, args);
+    };
+  });
 }
 async function bootstrap(){
   return page.evaluate(async()=>{const result=await window.desktop.getBootstrap();if(!result.ok)throw Error(result.error);return result.value;});
@@ -41,7 +55,7 @@ async function snapshot(id){
 async function theme(label,id){
   await button(page,'테마').click();
   await page.getByRole('menuitemradio',{name:new RegExp(label)}).click();
-  await page.locator(`[data-theme="${id}"]`).waitFor();
+  await page.locator(id === 'universal' ? '.p6-board' : `[data-theme="${id}"]`).waitFor();
   await button(page,'테마').waitFor({state:'visible'});
   await page.waitForFunction(()=>!document.querySelector('.theme-button').disabled);
 }
@@ -55,9 +69,9 @@ async function capture(name){
 async function measure(mode,width,height){
   await resize(width,height);
   const data=await page.evaluate(()=>{
-    const board=document.querySelector('.board-grid');
+    const board=document.querySelector('.p6-board');
     const hand=document.querySelector('.hand-zone');
-    const title=hand.querySelector('.hand-title').getBoundingClientRect();
+    const title=hand.querySelector('.label').getBoundingClientRect();
     const toolbar=hand.querySelector('.view-switch').getBoundingClientRect();
     const cells=[...document.querySelectorAll('.universal-bulk-cell')].map(cell=>({
       visible:cell.clientHeight,content:cell.scrollHeight,overflow:getComputedStyle(cell).overflowY,
@@ -83,7 +97,7 @@ async function measure(mode,width,height){
     await page.keyboard.press('Escape');
     assert(await deck.evaluate(el=>el===document.activeElement));
     await capture(`universal-${mode}-860-piles`);
-    await page.locator('.board').evaluate(el=>{el.scrollTop=0;});
+    await page.locator('.p6-board').evaluate(el=>{el.scrollTop=0;});
   }
 }
 
@@ -111,6 +125,7 @@ try{
   await form.getByLabel('고유 자원 1 이름').fill('디스크 충전');
   await form.getByLabel('최대량',{exact:true}).fill('5');
   await form.getByLabel('사용할 때 차감',{exact:true}).fill('2');
+  await form.getByLabel('짧은 휴식 회복 방식').selectOption('full');
   await button(form,'카드 저장').click();
   await form.waitFor({state:'hidden'});
   await page.evaluate(async()=>{
@@ -139,19 +154,91 @@ try{
   assert.deepEqual((await bootstrap()).cards,original.cards);
   assert.deepEqual((await bootstrap()).decks,original.decks);
   assert.deepEqual(await snapshot(source.id),deckState);
-  assert.match(await page.locator('.deck-pile .pile img').last().getAttribute('src'),/p56-deck-back-r5/);
-  assert.equal(await page.locator('.deck-pile .pile img').count(),4);
+  assert.match(await page.locator('.deck-pile .deck-front').evaluate(el=>getComputedStyle(el).backgroundImage),/p56-deck-back-r5/);
+  assert.equal(await page.locator('.deck-pile .deck-front, .deck-pile .deck-layer').count(),4);
+  await page.reload();
+  await button(page,'라이트닝 디스크 카드 선택').click();
+  await button(page,'라이트닝 디스크 미리보기 확대').click();
+  await page.getByRole('dialog').waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({state:'hidden'});
   for(const [width,height] of sizes)await measure('normal',width,height);
+  await resize(1920,1080);
+  const quill = page.locator('.prop.quill');
+  const motionBefore = await quill.evaluate(node => getComputedStyle(node).translate);
+  const prop = await quill.boundingBox();
+  for (const [x,y] of [[.55,.30],[.45,.45],[.65,.22],[.35,.58],[.75,.14]]) {
+    await page.mouse.move(Math.min(1919,prop.x+prop.width*x),prop.y+prop.height*y);
+    if (await quill.getAttribute('data-hovered') === 'true') break;
+  }
+  await page.waitForFunction(() => {
+    const quill=document.querySelector('.prop.quill');
+    return quill.dataset.hovered==='true' && getComputedStyle(quill).translate!=='none';
+  });
+  const motionOn = await quill.evaluate(node => ({
+    duration:getComputedStyle(node).transitionDuration,
+    filter:getComputedStyle(node).filter,
+  }));
+  assert(motionOn.filter.includes('p55-r2-quill'));
+  await page.waitForFunction(()=>window.approvedAudioStarts.some(item=>item.gain===1));
+  await page.mouse.move(970,180);
+  await page.waitForFunction(value=>getComputedStyle(document.querySelector('.prop.quill')).translate===value,motionBefore);
+  const deckButton = page.getByRole('button',{name:/눌러서 손패 순서 섞기/});
+  const motion = await deckButton.evaluate(button => {
+    const pile=button.parentElement;
+    button.click();
+    const animations=[...pile.querySelectorAll('.card, .p54-card-glow')].flatMap(node=>node.getAnimations()).map(animation=>({
+      duration:animation.effect.getTiming().duration,
+      keys:[...new Set(animation.effect.getKeyframes().flatMap(frame=>Object.keys(frame)))],
+    }));
+    button.click(); // Reentrant activation must not start a second shuffle.
+    return animations;
+  });
+  const transforms=motion.filter(animation=>animation.duration===280&&animation.keys.includes('transform'));
+  assert.equal(transforms.length,5,JSON.stringify(motion));
+  assert(transforms.every(animation=>!animation.keys.some(key=>['opacity','filter','boxShadow'].includes(key))));
+  // Resize while the stack is in flight. The halo must realign to the rest pose after cancellation.
+  await resize(1440,900);
+  await page.waitForFunction(() => {
+    const pile=document.querySelector('.deck-pile');
+    const card=pile.querySelector('.deck-front').getBoundingClientRect(), halo=pile.querySelector('.p54-card-glow').getBoundingClientRect();
+    return pile.dataset.shuffling !== 'true' && Math.abs(card.x+card.width/2-halo.x-halo.width/2)<1 &&
+      Math.abs(card.y+card.height/2-halo.y-halo.height/2)<1;
+  });
+  const haloError=await page.locator('.deck-pile').evaluate(pile=>{
+    const card=pile.querySelector('.deck-front').getBoundingClientRect(), halo=pile.querySelector('.p54-card-glow').getBoundingClientRect();
+    return Math.max(Math.abs(card.x+card.width/2-halo.x-halo.width/2),Math.abs(card.y+card.height/2-halo.y-halo.height/2));
+  });
+  assert(haloError<1, String(haloError));
+  await page.waitForFunction(()=>window.approvedAudioStarts.some(item=>Math.abs(item.gain-.17666805645445413)<1e-6));
   await button(page,'사용 확정').scrollIntoViewIfNeeded();
   await button(page,'사용 확정').click();
   await page.waitForFunction(async id=>(await window.desktop.getResources(id)).value.resources.find(item=>item.ownedDefinitionId)?.remaining===3,source.id);
+  await button(page,'짧은 휴식').click();
+  await button(dialog('짧은 휴식 확인'),'회복 확정').click();
+  await page.waitForFunction(async id=>(await window.desktop.getResources(id)).value.resources.find(item=>item.ownedDefinitionId)?.remaining===5,source.id);
+  await button(page,'직전 자원 변경 실행 취소').click();
+  await page.waitForFunction(async id=>(await window.desktop.getResources(id)).value.resources.find(item=>item.ownedDefinitionId)?.remaining===3,source.id);
   const spent=await snapshot(source.id);
   assert.equal(spent.events.filter(event=>event.type==='card_used').length,1);
+  await page.getByRole('button',{name:/사용한 카드 더미/}).click();
+  const history=page.getByRole('dialog',{name:/사용 기록/});
+  await history.waitFor();
+  await page.keyboard.press('Escape');
+  await history.waitFor({state:'hidden'});
+  await page.waitForFunction(()=>[.28,.1345096990329862,.14058533129758727,.17666805645445413,1].every(
+    gain=>window.approvedAudioStarts.some(item=>Math.abs(item.gain-gain)<1e-6)));
+  const audio=await page.evaluate(()=>window.approvedAudioStarts);
+  assert(audio.every(item=>item.sampleRate===48000&&item.length>0));
 
   await openManagement(page,'선택 관리');
   const list=page.getByRole('region',{name:'일괄 선택 카드 목록'});
-  await list.getByRole('checkbox',{name:'라이트닝 디스크 목록에서 선택'}).check();
-  assert(await page.getByRole('checkbox',{name:'라이트닝 디스크 일괄 선택'}).isChecked());
+  const listCheck=list.getByRole('checkbox',{name:'라이트닝 디스크 목록에서 선택'});
+  const handCheck=page.getByRole('checkbox',{name:'라이트닝 디스크 일괄 선택'});
+  await listCheck.check();
+  assert(await handCheck.isChecked());
+  await handCheck.uncheck();
+  assert(!(await listCheck.isChecked()));
   for(const [width,height] of sizes)await measure('bulk',width,height);
   await list.scrollIntoViewIfNeeded();
   await list.hover();
@@ -187,10 +274,10 @@ try{
   await backs.waitFor({state:'hidden'});
   await page.waitForFunction(()=>!document.querySelector('.theme-button').disabled);
   await theme('Universal Board','universal');
-  assert.match(await page.locator('.deck-pile .pile img').last().getAttribute('src'),/back-stars/);
+  assert.match(await page.locator('.deck-pile .deck-front').evaluate(el=>getComputedStyle(el).backgroundImage),/back-stars/);
   assert.deepEqual(await snapshot(source.id),spent);
   assert.deepEqual(errors,[]);
-  await writeFile(join(run,'report.json'),JSON.stringify({outcome:'PASS',observations,scrollEnd:end,errors},null,2));
+  await writeFile(join(run,'report.json'),JSON.stringify({outcome:'PASS',observations,scrollEnd:end,motion,motionOn,haloError,audio,errors},null,2));
   console.log(run);
 }catch(error){
   if(page)await capture('failure').catch(()=>undefined);

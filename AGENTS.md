@@ -31,6 +31,10 @@ P0 → P1 → P2 → P3 → P4 → P5 from `IMPLEMENTATION_PLAN.md`. Ship a runn
 
 Match verification and documentation to the risk of the change. Follow the user's requested approval gates and keep reporting and documentation focused on new evidence.
 
+## Universal Board art lock
+
+Use the approved R2.7 source, assets and render samples in `docs/validation/R2_7_ART_LOCK.md` as the visual standard. Changes to this surface are limited to functional defects, rendering errors, accessibility, real-data layout defects and performance. Record the reproduced problem and include a targeted comparison when a fix affects the approved presentation.
+
 ## Per-milestone report
 Provide: implemented features; files changed; how to run; commands/tests executed and outcomes; screenshots where feasible; known issues; next milestone. Do not report a `.exe` as tested unless it was actually built and launched.
 

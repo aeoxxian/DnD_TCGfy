@@ -1,7 +1,9 @@
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { shuffleUniversalPile, UniversalCount, UsedPileHalo } from '../universal/PileEffects';
 import backDragon from '../assets/playmat/back-dragon.png';
 import backCrest from '../assets/playmat/back-crest.svg';
 import backStars from '../assets/playmat/back-stars.png';
+import backCompass from '../assets/universal-board/p56-deck-back-r5.png';
 import { BUILTIN_CARD_BACKS, type Appearance, type BuiltinCardBack, type CardBackRef, type CardDefinition, type ThemeId } from '../shared/contracts';
 import { addCustomBack, cardBackFor, removeCustomBack, setCardBack } from '../shared/appearance';
 import type { ResourceEvent } from '../shared/resources';
@@ -18,6 +20,7 @@ export const BUILTIN_BACK_INFO: Record<BuiltinCardBack, { name: string; src: str
   dragon: { name: '용의 인장', src: backDragon },
   crest: { name: '가죽 문장', src: backCrest },
   stars: { name: '별자리', src: backStars },
+  compass: { name: '나침반', src: backCompass },
 };
 export function cardBackSource(ref: CardBackRef): string {
   return ref.type === 'builtin' ? BUILTIN_BACK_INFO[ref.id].src : imageUrl(ref.assetId, true);
@@ -46,8 +49,18 @@ export function ThemeMenu({ value, universal = false, disabled, onChange, onUniv
 }) {
   const id = 'theme-menu';
   return <>
-    <button type="button" className="theme-button" popoverTarget={id} aria-haspopup="menu" disabled={disabled}><Icon name="theme"/>테마</button>
-    <div id={id} popover="auto" role="menu" aria-label="테마 선택" className="theme-menu">
+    <button type="button" className={universal ? 'theme-button btn' : 'theme-button'} popoverTarget={id} aria-haspopup="menu" disabled={disabled}><Icon name="theme"/>테마</button>
+    <div id={id} popover="auto" role="menu" aria-label="테마 선택" className="theme-menu"
+      onKeyDown={event => {
+        if (!universal || !['ArrowUp','ArrowDown','Home','End'].includes(event.key)) return;
+        const options = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
+        if (!options.length) return;
+        const index = options.findIndex(option => option === document.activeElement);
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1
+          : event.key === 'ArrowDown' ? (index + 1) % options.length : (Math.max(index, 0) - 1 + options.length) % options.length;
+        event.preventDefault();
+        options[next].focus();
+      }}>
       <div className="theme-menu-heading"><strong>테마 선택</strong><p>카드와 자원을 유지하면서 보드 디자인을 바꿉니다.</p></div>
       {onUniversal&&<button type="button" role="menuitemradio" aria-checked={universal} disabled={disabled} className="theme-option"
         onClick={()=>{hidePopover(id);if(!universal)onUniversal();}}>
@@ -66,16 +79,18 @@ export function ThemeMenu({ value, universal = false, disabled, onChange, onUniv
   </>;
 }
 
-export function CardBackDialog({ appearance, deck, busy, onSave, onClose }: {
-  appearance: Appearance; deck?: { id: string; name: string }; busy?: boolean;
+export function CardBackDialog({ appearance, deck, busy, onSave, onClose, universal = false, focusFallback }: {
+  appearance: Appearance; deck?: { id: string; name: string }; busy?: boolean; universal?: boolean;
+  focusFallback?: RefObject<HTMLButtonElement | null>;
   onSave: (next: Appearance) => void; onClose: () => void;
 }) {
   const [draft, setDraft] = useState(appearance);
-  const [choice, setChoice] = useState<CardBackRef>(() => cardBackFor(appearance, deck?.id));
+  const [choice, setChoice] = useState<CardBackRef>();
   const [scope, setScope] = useState<'deck' | 'default'>(deck ? 'deck' : 'default');
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState('');
   const name = useId();
+  const currentChoice = choice ?? cardBackFor(draft, scope === 'deck' ? deck?.id : undefined, universal);
   async function importBack(file: File | undefined) {
     if (!file || importing) return;
     setImporting(true); setError('');
@@ -93,17 +108,17 @@ export function CardBackDialog({ appearance, deck, busy, onSave, onClose }: {
   }
   function remove(assetId: string) {
     setDraft(current => removeCustomBack(current, assetId));
-    if (choice.type === 'custom' && choice.assetId === assetId) setChoice({ type: 'builtin', id: 'dragon' });
+    if (choice?.type === 'custom' && choice.assetId === assetId) setChoice(undefined);
   }
   const option = (ref: CardBackRef, label: string, src: string, key: string) => {
-    const checked = sameRef(ref, choice);
+    const checked = sameRef(ref, currentChoice);
     return <label className={`back-option ${checked ? 'is-checked' : ''}`} key={key}>
       <input type="radio" name={name} className="sr-only" checked={checked} onChange={() => setChoice(ref)}/>
       <span className="back-thumb"><img src={src} alt="" draggable={false}/>{checked && <span className="metal-check" aria-hidden="true"><Icon name="check" size={12}/></span>}</span>
       <span className="back-name">{label}</span>
     </label>;
   };
-  return <Modal title="카드 뒷면 · 슬리브" onClose={onClose}>
+  return <Modal title="카드 뒷면 · 슬리브" onClose={onClose} universal={universal} focusFallback={focusFallback}>
     <div className="card-back-dialog">
       <p className="muted">덱 더미에 보이는 카드 뒷면을 고릅니다. 카드 앞면 이미지는 그대로 둡니다.</p>
       <fieldset className="back-group"><legend>기본 뒷면</legend><div className="back-options">
@@ -124,14 +139,14 @@ export function CardBackDialog({ appearance, deck, busy, onSave, onClose }: {
         <label><input type="radio" name={`${name}-scope`} checked={scope === 'default'} onChange={() => setScope('default')}/>모든 덱의 기본값</label>
       </fieldset>}
       {error && <p className="import-errors" role="alert">{error}</p>}
-      <div className="modal-actions"><button type="button" onClick={onClose}>취소</button><button type="button" className="primary" disabled={busy || importing} onClick={() => onSave(setCardBack(draft, choice, scope, deck?.id))}>적용</button></div>
+      <div className="modal-actions"><button type="button" onClick={onClose}>취소</button><button type="button" className="primary" disabled={busy || importing} onClick={() => onSave(setCardBack(draft, currentChoice, scope, deck?.id))}>적용</button></div>
     </div>
   </Modal>;
 }
 
-function Pile({ kind, name, buttonLabel, hint, actionLabel, actionName, onAction, onClick, inactive = false, children }: {
+function Pile({ kind, name, buttonLabel, hint, actionLabel, actionName, onAction, onClick, inactive = false, children, universal }: {
   kind: 'used' | 'deck'; name: string; buttonLabel: string; hint: string; actionLabel: string; actionName?: string;
-  onAction?: () => void; onClick: () => void; inactive?: boolean; children: ReactNode;
+  onAction?: () => void; onClick: () => void; inactive?: boolean; children: ReactNode; universal?: boolean;
 }) {
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -148,18 +163,28 @@ function Pile({ kind, name, buttonLabel, hint, actionLabel, actionName, onAction
     menu.current?.hidePopover();
     button.current?.focus();
   }
-  return <section className={`mat-zone ${kind}-pile`} aria-label={name}>
-    <span className="zone-label" aria-hidden="true">{kind.toUpperCase()}</span>
-    <button ref={button} type="button" className="pile-button" aria-label={buttonLabel} aria-description={hint}
+  return <section className={`${universal ? 'pile' : 'mat-zone'} ${kind}-pile`} aria-label={name}>
+    <span className={universal ? 'label' : 'zone-label'} aria-hidden="true">{kind.toUpperCase()}</span>
+    <button ref={button} type="button" className="pile-button" aria-label={buttonLabel} aria-description={hint} title={universal ? hint : undefined}
       aria-haspopup={kind === 'used' ? 'dialog' : undefined} aria-disabled={inactive || undefined} aria-keyshortcuts="Shift+F10 ContextMenu"
-      onClick={() => { if (!inactive) onClick(); }}
+      onClick={event => {
+        if (inactive) return;
+        const pile = event.currentTarget.parentElement;
+        if (universal && kind === 'deck' && pile) shuffleUniversalPile(pile, onClick);
+        else onClick();
+      }}
       onContextMenu={event => { event.preventDefault(); openMenu(); }}
       onKeyDown={event => {
+        if (universal && kind === 'deck' && ['Enter', ' '].includes(event.key) && (event.repeat || event.currentTarget.parentElement?.dataset.shuffling === 'true')) {
+          event.preventDefault();
+          return;
+        }
         if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
           event.preventDefault();
           openMenu();
         }
-      }}>{children}</button>
+      }}>{!universal && children}</button>
+    {universal && children}
     <span className="pile-tooltip" aria-hidden="true"><strong>{name}</strong><span>{hint}</span></span>
     <div ref={menu} popover="auto" className="pile-menu" role="group" aria-label={menuLabel} tabIndex={-1}
       onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeMenu(); } }}>
@@ -171,27 +196,38 @@ function Pile({ kind, name, buttonLabel, hint, actionLabel, actionName, onAction
 export function DeckPile({ src, deckName, count, shuffled, onShuffle, onUnshuffle, universal=false }: { src: string; deckName: string; count: number; shuffled: boolean; onShuffle: () => void; onUnshuffle: () => void; universal?: boolean }) {
   const [spin, setSpin] = useState(0);
   const order = shuffled ? '섞인 순서' : '등록 순서';
-  return <Pile kind="deck" name={`덱 · ${deckName}`} buttonLabel={`${deckName} ${count}장 · 눌러서 손패 순서 섞기`}
+  return <Pile kind="deck" universal={universal} name={`덱 · ${deckName}`} buttonLabel={`${deckName} ${count}장 · 눌러서 손패 순서 섞기`}
     hint={`${order} · 클릭으로 섞기 · 우클릭 또는 Shift+F10으로 원래 순서`}
     actionLabel="원래 순서" onAction={shuffled ? onUnshuffle : undefined}
-    onClick={() => { if (count > 1) setSpin(value => value + 1); onShuffle(); }}>
-    <span className={`pile ${spin ? `is-shuffling-${spin % 2}` : ''}`} aria-hidden="true">
-      {count ? Array.from({length:universal?Math.min(count,4):3},(_,layer)=><img key={layer} src={src} alt="" draggable={false}/>) : <span className="pile-empty"/>}
+    onClick={() => { if (!universal && count > 1) setSpin(value => value + 1); onShuffle(); }}>
+    {universal ? <>
+      {Array.from({length:Math.min(count,4)}, (_, layer) => layer).sort((a,b) => a === 0 ? -1 : b === 0 ? 1 : b-a).map(layer =>
+        <span key={layer} className={`card back ${layer ? 'deck-layer' : 'deck-front'}`} data-layer={layer} aria-hidden="true"
+          style={{'--layer':layer, backgroundImage:`url("${src}")`} as CSSProperties}/>)}
+      {!count && <span className="pile-empty" aria-hidden="true"/>}
+      <span className="p54-card-glow" aria-hidden="true"/><UniversalCount value={count}/>
+    </> : <span className={`pile ${spin ? `is-shuffling-${spin % 2}` : ''}`} aria-hidden="true">
+      {count ? Array.from({length:3},(_,layer)=><img key={layer} src={src} alt="" draggable={false}/>) : <span className="pile-empty"/>}
       <span className="pile-count" data-zero={count===0}>{count}</span>
-    </span>
+    </span>}
   </Pile>;
 }
 
-export function UsedPile({ events, cards, disabled, onOpen, onClear, onRestore }: { events: ResourceEvent[]; cards: CardDefinition[]; disabled: boolean; onOpen: () => void; onClear?: () => void; onRestore?: () => void }) {
+export function UsedPile({ events, cards, disabled, onOpen, onClear, onRestore, universal }: { events: ResourceEvent[]; cards: CardDefinition[]; disabled: boolean; onOpen: () => void; onClear?: () => void; onRestore?: () => void; universal?: boolean }) {
   const used = events.filter(event => event.type === 'card_used');
   const top = used.slice(0, 2).map(event => cards.find(card => card.id === event.cardId)).filter((card): card is CardDefinition => !!card).reverse();
-  return <Pile kind="used" name="최근 사용" buttonLabel={`사용한 카드 더미 · 최근 ${used.length}건 · 전체 카드 사용 기록 열기`}
+  return <Pile kind="used" universal={universal} name="최근 사용" buttonLabel={`사용한 카드 더미 · 최근 ${used.length}건 · 전체 카드 사용 기록 열기`}
     hint={disabled ? '캐릭터를 선택하면 사용 기록을 볼 수 있습니다.' : '클릭으로 전체 기록 보기 · 우클릭 또는 Shift+F10으로 표시 관리'}
     inactive={disabled} actionLabel={onRestore ? '되돌리기' : '비우기'} actionName={onRestore ? undefined : '최근 사용 더미 비우기'}
     onAction={onRestore ?? (used.length ? onClear : undefined)} onClick={onOpen}>
-    <span className="pile" aria-hidden="true">
+    {universal ? <>
+      {[...top].reverse().map((card,index) => <div className={`card used-${index ? 'under' : 'front'}`} key={index} aria-hidden="true">
+        <CardFace card={card} universal short/></div>)}
+      {!top.length && <span className="pile-empty" aria-hidden="true"/>}
+      <UsedPileHalo double={top.length === 2}/><UniversalCount value={used.length}/>
+    </> : <span className="pile" aria-hidden="true">
       {top.length ? top.map((card, index) => <span className="used-card" key={`${card.id}-${index}`}><CardFace card={card}/></span>) : <span className="pile-empty"/>}
       <span className="pile-count" data-zero={used.length===0}>{used.length}</span>
-    </span>
+    </span>}
   </Pile>;
 }

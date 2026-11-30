@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
+import { basename, join, resolve } from 'node:path';
 import sharp from 'sharp';
 import { AppStore } from '../electron/store';
 import { LibraryStore } from '../electron/library-store';
@@ -31,5 +31,26 @@ describe('v1.3 (memo 1) · which card images have see-through pixels', () => {
     for (const [name, id] of Object.entries(ids)) expect(await readFile(join(store.userData, library.getAsset(id)!.relative_path))).toEqual(files[name as keyof typeof files]);
     expect(assetAlphaSchema.safeParse([]).success).toBe(false);
     store.close();
+  });
+
+  it('resolves interrupted writes while retaining claimed and unmarked originals', async () => {
+    const folder = await mkdtemp(join(root, 'incoming-'));
+    const store = new AppStore(join(folder, 'profile'));
+    try {
+      const library = new LibraryStore(store);
+      const service = new AssetService(store.userData, library);
+      const input = join(folder, 'original.png');
+      await sharp({ create: { width: 2, height: 2, channels: 3, background: '#456' } }).png().toFile(input);
+      const { assets: [image] } = await service.importPaths([input]);
+      const directory = join(store.userData, 'assets');
+      const original = basename(library.getAsset(image.id)!.relative_path);
+      const abandoned = '04d673e9-c25f-43a1-80cd-a699a5026a22.png';
+      for (const path of [`.incoming-${original}.pending`, `.incoming-${abandoned}.pending`, `.incoming-${abandoned}.partial`, abandoned, 'unmarked.png'])
+        await writeFile(join(directory, path), 'interrupted');
+      await service.recoverIncoming();
+      await service.recoverIncoming();
+      expect((await readdir(directory)).sort()).toEqual([original, 'unmarked.png'].sort());
+      expect(await readFile(join(directory, original))).toEqual(await readFile(input));
+    } finally { store.close(); }
   });
 });

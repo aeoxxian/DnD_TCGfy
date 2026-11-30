@@ -8,6 +8,7 @@ import { ImageLightbox } from '../src/components/ImageLightbox';
 import { DEFAULT_LIBRARY_STATE, DEFAULT_SETTINGS, type Bootstrap, type DesktopBridge, type Settings } from '../src/shared/contracts';
 import { SAMPLE_CARDS } from '../src/shared/sample-cards';
 import { USABILITY_NOTES, isUnusable, type CardUsability } from '../src/shared/usability';
+import { UniversalUIContext } from '../src/universal/Context';
 
 const [a, b, c, d] = SAMPLE_CARDS.map((card, i) => ({ ...card, imageAssetId: `asset-${i}` }));
 beforeEach(() => {
@@ -60,6 +61,28 @@ describe('v1.1 Phase 3 enlargement frame', () => {
       expect(close).toHaveBeenCalledTimes(1);
       view.unmount();
     }
+  });
+
+  it('draws the Universal hand layout with the original artwork in the enlargement', () => {
+    const origin = render(<div className="cards"><button className="card"/></div>).container.querySelector('.card');
+    const view = render(<UniversalUIContext.Provider value={{enabled:true}}>
+      <ImageLightbox card={{...a,imageMode:'illustration'}} origin={origin} onClose={vi.fn()}/>
+    </UniversalUIContext.Provider>);
+    const face = view.container.querySelector('.lightbox-universal-face .card .default-face')!;
+    expect(face.querySelector('b')?.textContent).toBe(a.name);
+    expect(face.querySelectorAll('b')).toHaveLength(1);
+    expect(face.querySelector('img')?.getAttribute('src')).toBe('app://assets/asset-0');
+    expect(view.container.querySelector('.default-card')).toBeNull();
+  });
+
+  it('shows a complete Universal card image directly in its original view', () => {
+    const view = render(<UniversalUIContext.Provider value={{enabled:true}}>
+      <ImageLightbox card={{...a,imageMode:'full_card'}} onClose={vi.fn()}/>
+    </UniversalUIContext.Provider>);
+    const frame = view.container.querySelector('.lightbox-card')!;
+    expect(frame.children).toHaveLength(1);
+    expect(frame.firstElementChild?.tagName).toBe('IMG');
+    expect(frame.firstElementChild?.getAttribute('src')).toBe('app://assets/asset-0');
   });
 });
 

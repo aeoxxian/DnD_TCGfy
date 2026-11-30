@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef, useState, type PointerEvent, type RefObject } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
+import { UniversalUIContext } from '../universal/Context';
 import type { CardDefinition } from '../shared/contracts';
-import { DefaultCard, imageUrl, kindLine } from './CardFace';
+import { CardFace, DefaultCard, imageUrl, kindLine } from './CardFace';
 import { cardImageMode } from '../shared/library';
 
 const DURATION = 220;
@@ -46,6 +47,7 @@ function placeOver(from: DOMRect, to: DOMRect): string {
  * The tilt is computed from pointer moves over the whole dialog (no extra element), so outside clicks still close it.
  */
 export function ImageLightbox({ card, onClose, label, origin, tilt = false }: { card: CardDefinition; onClose: () => void; label?: string; origin?: Element | null; tilt?: boolean }) {
+  const { enabled: universal } = useContext(UniversalUIContext);
   const ref = useRef<HTMLDialogElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   /** What leans: the image, or the default card face of a card without one (v1.3). */
@@ -57,6 +59,26 @@ export function ImageLightbox({ card, onClose, label, origin, tilt = false }: { 
   const mode = cardImageMode(card);
   const illustrated = mode === 'illustration' && !!card.imageAssetId && !failed;
   const drawn = mode !== 'full_card' || !card.imageAssetId || failed;
+  const hand = !!origin?.closest('.cards');
+  const bulk = hand && !!origin?.closest('.bulk-mode');
+  useLayoutEffect(() => {
+    if (!universal || !drawn || !image.current || !ref.current) return;
+    const face = image.current, dialog = ref.current;
+    function fitFace() {
+      const from = origin?.matches('.p6-board-root .card') ? origin.getBoundingClientRect() : undefined;
+      const width = from?.width || 310;
+      const height = from?.height || width * 1.458;
+      const padding = parseFloat(getComputedStyle(dialog).paddingTop);
+      // Scale the live layout, including its font and frame, at the source card's proportions.
+      const scale = Math.min(560 / width, (innerWidth - 2 * padding) / width, (innerHeight - 2 * padding) / height);
+      face.style.width = `${width}px`;
+      face.style.height = `${height}px`;
+      face.style.zoom = String(scale);
+    }
+    fitFace();
+    window.addEventListener('resize', fitFace);
+    return () => window.removeEventListener('resize', fitFace);
+  }, [universal, drawn, origin]);
   useEffect(() => {
     const previous = document.activeElement;
     const dialog = ref.current!;
@@ -104,6 +126,7 @@ export function ImageLightbox({ card, onClose, label, origin, tilt = false }: { 
   }
   function lean(event: PointerEvent<HTMLDialogElement>) {
     const s = state.current;
+    if (event.target instanceof Element && event.target.closest('.lightbox-description')) { resetTilt(); return; }
     if (!tilt || !s.animate || !s.settled || s.closing || event.pointerType === 'touch' || !image.current || !frame.current) return;
     const angle = tiltFor(frame.current.getBoundingClientRect(), event.clientX, event.clientY, tiltMargin());
     if (!angle) { resetTilt(); return; }
@@ -115,17 +138,30 @@ export function ImageLightbox({ card, onClose, label, origin, tilt = false }: { 
     const img = image.current; if (!img || !img.style.transform) return;
     img.style.transition = `transform ${TILT_RETURN_MS}ms ease-out`; img.style.transform = '';
   }
-  return <dialog ref={ref} className="image-lightbox" tabIndex={-1} aria-modal="true" aria-label={label ?? `${card.name} 원본 보기`} aria-describedby={help}
+  return <dialog ref={ref} className={universal ? 'image-lightbox universal-lightbox' : 'image-lightbox'} tabIndex={-1} aria-modal="true" aria-label={label ?? `${card.name} 원본 보기`} aria-describedby={help}
     onCancel={event => { event.preventDefault(); event.stopPropagation(); close(); }}
     onPointerDown={event => { outside.current = event.target === event.currentTarget; }}
     onPointerMove={lean} onPointerLeave={resetTilt}
     onClick={event => { if (event.target === event.currentTarget && (event.detail === 0 || outside.current)) close(); }}>
     <p id={help} className="sr-only">{card.name} 확대 화면. 카드 밖을 클릭하거나 Escape를 눌러 돌아갑니다.</p>
     <div ref={frame} className={`lightbox-card ${tilt ? 'can-tilt' : ''} ${drawn ? 'is-default' : ''}`}>
-      {drawn
+      {universal && drawn ? <div className="p6-board-root lightbox-universal-face">
+        <div className={`p6-board-body p6-app${bulk ? ' bulk-mode' : ''}`}>
+          <div className={hand ? 'cards' : 'inplay'}>
+            <div ref={image as RefObject<HTMLDivElement | null>} className="card" role="img"
+              aria-label={`${card.name} ${illustrated ? '삽화 카드' : '기본 카드'} 확대 · ${kindLine(card)}`}>
+              <CardFace card={card} universal original showKind={!hand} imageFailed={failed}/>
+            </div>
+          </div>
+        </div>
+      </div> : drawn
         ? <div ref={image as RefObject<HTMLDivElement | null>} className="card-face default-face lightbox-default" role="img" aria-label={`${card.name} ${illustrated ? '삽화 카드' : '기본 카드'} 확대 · ${kindLine(card)}`}><DefaultCard card={card} broken={failed}
             artwork={illustrated ? <img src={imageUrl(card.imageAssetId!)} alt="" draggable={false} onError={() => setFailed(true)}/> : undefined}/></div>
         : <img ref={image as RefObject<HTMLImageElement | null>} src={imageUrl(card.imageAssetId!)} alt={`${card.name} 원본 확대`} draggable={false} onLoad={open} onError={() => { setFailed(true); state.current.played = false; }}/>}
     </div>
+    {universal && card.description?.trim() && <details className="lightbox-description">
+      <summary>카드 설명</summary>
+      <div role="region" aria-label="전체 카드 설명" tabIndex={0}>{card.description}</div>
+    </details>}
   </dialog>;
 }

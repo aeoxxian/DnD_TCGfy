@@ -82,7 +82,7 @@ export function DeckExchangeManager({ library, activeDeckId, onClose, onLibrary 
 
   return <Modal title="덱 JSON·ZIP 교환" wide onClose={() => { if (!busy) onClose(); }}>
     <p className="manager-help">JSON에는 카드 정보와 순서가, 덱 ZIP에는 원본 이미지도 포함됩니다. 현재 잔여량과 사용 기록은 관리 메뉴의 전체 백업에 저장됩니다.</p>
-    <section aria-label="덱 내보내기">
+    <section className="deck-exchange-export" aria-label="덱 내보내기">
       <label className="form-field">내보낼 덱<select aria-label="내보낼 덱" value={deckId} disabled={busy} onChange={event => setDeckId(event.target.value)}>
         {!library.decks.length && <option value="">등록된 덱 없음</option>}
         {library.decks.map(deck => <option value={deck.id} key={deck.id}>{library.profiles.find(profile => profile.id === deck.characterId)?.name} · {deck.name}</option>)}
@@ -90,7 +90,7 @@ export function DeckExchangeManager({ library, activeDeckId, onClose, onLibrary 
       <button disabled={!deckId || busy} onClick={() => void run('export')}>덱 JSON 내보내기</button>
       <button disabled={!deckId || busy} onClick={() => void run('export','zip')}>이미지 포함 덱 ZIP 내보내기</button>
     </section>
-    <section aria-label="덱 불러오기">
+    <section className="deck-exchange-import" aria-label="덱 불러오기">
       <label className="form-field">가져오는 방식<select value={mode} disabled={busy} onChange={event=>{setMode(event.target.value as typeof mode);clearPreview();}}>
         <option value="new">새로운 덱 생성</option><option value="append">기존 덱에 카드 추가</option>
       </select></label>
@@ -166,7 +166,7 @@ export function DeckExchangeManager({ library, activeDeckId, onClose, onLibrary 
           : '새 덱 불러오기 확정'}</button>
       </div>
     </section>}
-    {complete && <section aria-label="덱 교환 결과"><p role="status">{complete.text}</p>
+    {complete && <section className="deck-exchange-result" aria-label="덱 교환 결과"><p role="status">{complete.text}</p>
       {!!complete.summary?.trashed.length&&<p>휴지통에서 복원할 카드 · {complete.summary.trashed.join(' · ')}</p>}
       {!!complete.summary?.skipped.length&&<p>건너뛴 충돌 카드 · {complete.summary.skipped.join(' · ')}</p>}
       {complete.warnings?.map(warning=><p key={warning}>{warning}</p>)}

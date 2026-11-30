@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { ZipFile } from 'yazl';
@@ -73,7 +73,7 @@ describe('ZIP backup export', () => {
     const { store, files, zip } = await exported();
     expect([...files.keys()].sort()).toEqual(['assets/img-1.png', 'data/app.sqlite3', 'manifest.json']);
     const manifest = JSON.parse(files.get('manifest.json')!.toString('utf8')) as BackupManifest;
-    expect(manifest).toMatchObject({ format: 'dnd-tcg-fy-backup', formatVersion: 1, appVersion: '0.6.0', schemaVersion: 12, counts: { cards: 2, trashedCards: 1, characters: 1, decks: 1, assets: 1, tags: 1 } });
+    expect(manifest).toMatchObject({ format: 'dnd-tcg-fy-backup', formatVersion: 2, appVersion: '0.6.0', schemaVersion: 12, counts: { cards: 2, trashedCards: 1, characters: 1, decks: 1, assets: 1, tags: 1 } });
     for (const file of manifest.files) expect(sha(files.get(file.path)!)).toBe(file.sha256);
     expect(files.get('assets/img-1.png')).toEqual(readFileSync(join(store.userData, 'assets', 'img-1.png')));
     expect(existsSync(`${zip}.partial`)).toBe(false);
@@ -91,6 +91,8 @@ describe('restore: replace the whole library', () => {
     expect(preview.current.cards).toBe(0);
     await target.backup.scheduleReplace(preview.token);
     const folder = target.store.userData; target.store.close();
+    // A profile copied with only data and assets still supports safe replacement.
+    rmSync(join(folder, 'backups'), { recursive: true });
     const result = applyPendingRestore(folder);
     expect(result.notice).toContain('복원했습니다');
     const reopened = new AppStore(folder);
@@ -111,6 +113,73 @@ describe('restore: replace the whole library', () => {
     old.close(); reopened.close(); source.store.close();
     expect(applyPendingRestore(folder)).toEqual({});
   });
+  it('opens version 1 ZIP files and blocks entire replacement when a referenced original is absent', async () => {
+    const { store, backup, files, zip } = await exported();
+    const manifest = JSON.parse(files.get('manifest.json')!.toString('utf8')) as BackupManifest;
+    manifest.formatVersion = 1;
+    files.set('manifest.json', Buffer.from(JSON.stringify(manifest)));
+    const legacy = await backup.inspect(await zipOf(files, `${zip}.legacy.zip`));
+    expect(legacy.replaceBlocked).toBeUndefined();
+    files.delete('assets/img-1.png');
+    manifest.files = manifest.files.filter(file => file.path !== 'assets/img-1.png');
+    files.set('manifest.json', Buffer.from(JSON.stringify(manifest)));
+    const incomplete = await backup.inspect(await zipOf(files, `${zip}.incomplete.zip`));
+    expect(incomplete.replaceBlocked).toMatch(/필수 원본 이미지/);
+    await expect(backup.scheduleReplace(incomplete.token)).rejects.toThrow(/필수 원본 이미지/);
+    expect(existsSync(join(backup.restoreRoot, 'pending.json'))).toBe(false);
+    store.close();
+  });
+
+  it.each(['changed staging', 'initialization failure'])('keeps the original DB and images on %s', async failure => {
+    const source = await exported();
+    const { store } = seeded();
+    const backup = new BackupService(store, '0.6.0');
+    store.saveSettings({ viewMode: 'grid', reducedMotion: true, resourcePanelCollapsed: false });
+    const { token } = await backup.inspect(source.zip);
+    await backup.scheduleReplace(token);
+    const folder = store.userData;
+    store.close();
+    const data = join(folder, 'data', 'app.sqlite3');
+    const asset = join(folder, 'assets', 'img-1.png');
+    const before = [sha(readFileSync(data)), sha(readFileSync(asset))];
+    if (failure === 'changed staging') unlinkSync(join(backup.restoreRoot, 'staging', token, 'assets', 'img-1.png'));
+    let opened = false;
+    const result = applyPendingRestore(folder, () => {
+      opened = true;
+      expect(sha(readFileSync(data))).not.toBe(before[0]);
+      throw new Error('Simulated startup failure');
+    });
+    expect(result.notice).toBeUndefined();
+    expect(result.warning).toBeDefined();
+    expect(opened).toBe(failure === 'initialization failure');
+    expect([sha(readFileSync(data)), sha(readFileSync(asset))]).toEqual(before);
+    expect(applyPendingRestore(folder)).toEqual({});
+    source.store.close();
+  });
+
+  it('rejects unsupported saved settings on a read-only startup check', () => {
+    const { store } = seeded();
+    store.db.prepare('INSERT INTO settings(key,value_json) VALUES (?,?)').run('board_style', '"future-board"');
+    const folder = store.userData;
+    store.close();
+    const data = join(folder, 'data', 'app.sqlite3');
+    const before = sha(readFileSync(data));
+    expect(() => new AppStore(folder)).toThrow(/저장된 설정/);
+    expect(sha(readFileSync(data))).toBe(before);
+    expect(existsSync(`${data}-wal`)).toBe(false);
+    expect(existsSync(`${data}-shm`)).toBe(false);
+  });
+  it('checks values committed to WAL without rewriting the database or WAL', () => {
+    const { store } = seeded();
+    const data = join(store.userData, 'data', 'app.sqlite3');
+    const wal = `${data}-wal`;
+    try {
+      store.db.prepare('INSERT INTO settings(key,value_json) VALUES (?,?)').run('board_style', '"future-board"');
+      const before = [sha(readFileSync(data)), sha(readFileSync(wal))];
+      expect(() => new AppStore(store.userData)).toThrow(/저장된 설정/);
+      expect([sha(readFileSync(data)), sha(readFileSync(wal))]).toEqual(before);
+    } finally { store.close(); }
+  });
   it('ignores a broken restore request and opens the current data unchanged', () => {
     const { store } = seeded(); const folder = store.userData; store.close();
     mkdirSync(join(folder, 'restore'), { recursive: true });
@@ -118,6 +187,24 @@ describe('restore: replace the whole library', () => {
     expect(applyPendingRestore(folder).warning).toContain('현재 데이터를 그대로');
     expect(existsSync(join(folder, 'restore', 'pending.json'))).toBe(false);
     const reopened = new AppStore(folder); expect(countLibrary(reopened.db).cards).toBe(2); reopened.close();
+  });
+
+  it.each(['damaged plan', 'missing transaction'])('does not open the live profile or discard recovery files for a %s', async failure => {
+    const { store } = seeded();
+    const folder = store.userData;
+    store.close();
+    const restore = join(folder, 'restore');
+    mkdirSync(restore);
+    writeFileSync(join(restore, 'swap-active'), 'active');
+    if (failure === 'damaged plan') {
+      mkdirSync(join(restore, 'transaction'));
+      writeFileSync(join(restore, 'transaction', 'plan.json'), '{"payload":');
+    }
+    const data = join(folder, 'data', 'app.sqlite3');
+    const old = readFileSync(data);
+    expect(() => applyPendingRestore(folder, () => { throw Error('must not open'); })).toThrow(/중단된 백업 복원/);
+    expect(readFileSync(data)).toEqual(old);
+    expect(existsSync(join(restore, 'swap-active'))).toBe(true);
   });
 });
 
@@ -166,6 +253,18 @@ describe('restore: rejects damaged or manipulated archives without leaving files
     const data = readFileSync(path); files.set('data/app.sqlite3', data);
     const entry = manifest.files.find(file => file.path === 'data/app.sqlite3')!; entry.bytes = data.length; entry.sha256 = sha(data);
   }, /더 새로운 버전/));
+  it.each([
+    ['saved appearance', "INSERT INTO settings(key,value_json) VALUES ('board_style','\"future-board\"')", /저장된 설정/],
+    ['missing resource table', 'DROP TABLE resource_undos', /필수 데이터 구조/],
+  ] as const)('rejects a validly hashed database with %s', (label, sql, message) => rejects((files, manifest) => {
+    const path = join(root, `invalid-${label.replaceAll(' ', '-')}-${Date.now()}.sqlite3`);
+    writeFileSync(path, files.get('data/app.sqlite3')!);
+    const db = new DatabaseSync(path);
+    try { db.exec(sql); } finally { db.close(); }
+    const data = readFileSync(path);
+    files.set('data/app.sqlite3', data);
+    Object.assign(manifest.files.find(file => file.path === 'data/app.sqlite3')!, { bytes: data.length, sha256: sha(data) });
+  }, message));
   it('a file that is not a ZIP', async () => {
     const { store, backup } = await exported();
     const path = join(root, `not-zip-${Date.now()}.zip`); writeFileSync(path, Buffer.from('definitely not a zip archive'));

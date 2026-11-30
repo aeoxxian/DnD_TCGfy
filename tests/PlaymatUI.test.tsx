@@ -33,6 +33,21 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('play-mat appearance', () => {
+  it('counts the visible cards against the unfiltered active deck or library', async () => {
+    const smallDeck = { ...bootstrap.decks[0], cardIds: [SAMPLE_CARDS[0].id] };
+    vi.mocked(window.desktop.getBootstrap).mockResolvedValue({ ok: true, value: { ...bootstrap, decks: [smallDeck] } });
+    render(<App/>);
+    const count = await screen.findByLabelText('표시 카드 수');
+    expect(count.textContent).toBe('1 / 1장');
+
+    const search = screen.getByPlaceholderText('카드 이름 검색');
+    fireEvent.change(search, { target: { value: '범위에 없는 카드' } });
+    await waitFor(() => expect(count.textContent).toBe('0 / 1장'));
+    fireEvent.change(search, { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('활성 캐릭터'), { target: { value: '' } });
+    await waitFor(() => expect(count.textContent).toBe(`${SAMPLE_CARDS.length} / ${SAMPLE_CARDS.length}장`));
+  });
+
   it('switches Universal Board and synchronizes the bulk list with the existing hand selection', async () => {
     const view=render(<App/>);
     await screen.findByRole('button', {name:'테마'});
@@ -76,7 +91,7 @@ describe('play-mat appearance', () => {
     fireEvent.click(screen.getByRole('button', { name: '적용' }));
     await waitFor(() => expect(window.desktop.saveSettings).toHaveBeenCalled());
     const saved = vi.mocked(window.desktop.saveSettings).mock.calls.at(-1)![0];
-    expect(saved.appearance?.cardBack).toEqual({ default: { type: 'builtin', id: 'dragon' }, decks: { 'deck-a': { type: 'builtin', id: 'stars' } } });
+    expect(saved.appearance?.cardBack).toEqual({ default: { type: 'builtin', id: 'dragon' }, useThemeDefault: true, decks: { 'deck-a': { type: 'builtin', id: 'stars' } } });
     expect(window.desktop.changeResource).not.toHaveBeenCalled();
   });
   it('imports a user image through the existing image import and selects it', async () => {

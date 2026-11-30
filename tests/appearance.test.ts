@@ -12,6 +12,17 @@ function addAsset(store: AppStore, id: string) {
 }
 
 describe('card backs and themes (pure rules)', () => {
+  it('uses the Universal compass for an implicit default and preserves ambiguous older selections', () => {
+    expect(cardBackFor(DEFAULT_APPEARANCE, undefined, true)).toEqual({type:'builtin', id:'compass'});
+    const dragon = {type:'builtin', id:'dragon'} as const;
+    const saved: Appearance = {...DEFAULT_APPEARANCE, cardBack:{default:dragon, decks:{}}};
+    expect(cardBackFor(saved, undefined, true)).toEqual(dragon);
+    const chosen = setCardBack(DEFAULT_APPEARANCE, dragon, 'default');
+    expect(cardBackFor(chosen, 'any', true)).toEqual(dragon);
+    const deck = setCardBack(chosen, {type:'builtin', id:'compass'}, 'deck', 'one');
+    expect(cardBackFor(deck, 'one')).toEqual({type:'builtin', id:'compass'});
+    expect(appearanceSchema.parse(deck)).toEqual(deck);
+  });
   it('uses the deck choice first and the default otherwise', () => {
     const withDeck = setCardBack(DEFAULT_APPEARANCE, { type: 'builtin', id: 'stars' }, 'deck', 'deck-a');
     expect(cardBackFor(withDeck, 'deck-a')).toEqual({ type: 'builtin', id: 'stars' });

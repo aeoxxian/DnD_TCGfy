@@ -52,7 +52,7 @@ describe('v1.2 Phase 1 · scope follows the top selectors (전체 카드/활성 
     expect(screen.queryByRole('group', { name: '카드 범위' })).toBeNull();
     expect(screen.queryByRole('button', { name: '전체 카드' })).toBeNull();
     expect(screen.queryByRole('button', { name: '활성 덱' })).toBeNull();
-    expect(count()).toBe('2 / 4장');
+    expect(count()).toBe('2 / 2장');
     expect(document.querySelector('.deck-label strong')!.textContent).toBe('기본 덱');
     fireEvent.change(screen.getByLabelText('활성 캐릭터'), { target: { value: '' } });
     expect(window.desktop.saveLibraryState).toHaveBeenLastCalledWith(expect.objectContaining({ activeCharacterId: undefined, viewScope: 'library' }));
@@ -60,14 +60,14 @@ describe('v1.2 Phase 1 · scope follows the top selectors (전체 카드/활성 
     expect(document.querySelector('.deck-label strong')!.textContent).toBe('전체 라이브러리');
     fireEvent.change(screen.getByLabelText('활성 캐릭터'), { target: { value: 'a' } });
     expect(window.desktop.saveLibraryState).toHaveBeenLastCalledWith(expect.objectContaining({ activeCharacterId: 'a', viewScope: 'deck' }));
-    await waitFor(() => expect(count()).toBe('2 / 4장'));
+    await waitFor(() => expect(count()).toBe('2 / 2장'));
     expect(window.desktop.setDeckCards).not.toHaveBeenCalled();
   });
 
   it('reads an older saved “character + whole library” state as the deck view without rewriting it', async () => {
     mount(library({ viewScope: 'library' }));
     await screen.findByRole('button', { name: '상처 치료 카드 선택' });
-    expect(count()).toBe('2 / 4장');
+    expect(count()).toBe('2 / 2장');
     expect(screen.queryByRole('button', { name: '빛 카드 선택' })).toBeNull();
     expect(window.desktop.saveLibraryState).not.toHaveBeenCalled();
   });

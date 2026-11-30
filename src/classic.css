@@ -1,0 +1,6 @@
+/* Keep the installed themes' source order and specificity within their own cascade layer. */
+@import './styles.css' layer(classic);
+@import './p4-a.css' layer(classic);
+@import './p4-b.css' layer(classic);
+@import './p4-c.css' layer(classic);
+@import './theme-playmat.css' layer(classic);

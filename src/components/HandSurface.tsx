@@ -3,12 +3,25 @@ import { INERTIA, glideDistance, glideOffset, glideRemaining, glideSpeed, releas
 
 function osReducedMotion(): boolean { try { return !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches; } catch { return false; } }
 
+function revealHandCard(hand: HTMLElement, card: HTMLButtonElement) {
+  const max = hand.scrollWidth - hand.clientWidth;
+  if (max <= 1) return;
+  const viewport = hand.getBoundingClientRect();
+  const cardBox = card.getBoundingClientRect();
+  const left = cardBox.left - viewport.left - hand.clientLeft + hand.scrollLeft;
+  const right = left + cardBox.width;
+  const fade = Math.ceil(parseFloat(getComputedStyle(hand).getPropertyValue('--hand-fade-width'))) || 0;
+  const lower = Math.max(0, Math.ceil(right - hand.clientWidth + fade));
+  const upper = Math.min(max, Math.floor(left - fade));
+  hand.scrollLeft = Math.max(0, Math.min(max, upper, Math.max(lower, hand.scrollLeft)));
+}
+
 /**
  * The hand (or grid) of cards. In hand mode a mouse drag scrolls it; with `inertia` (v1.2) a fast release keeps it
  * gliding and easing out. The glide writes scrollLeft from requestAnimationFrame only (no React state), stops at the
  * ends, and any press, wheel, arrow-key move, view switch or new card list (`resetKey`) stops it at once.
  */
-export function HandSurface({ mode, inertia = false, resetKey, children }: { mode: 'hand' | 'grid'; inertia?: boolean; resetKey?: unknown; children: ReactNode }) {
+export function HandSurface({ mode, inertia = false, resetKey, children, universal }: { mode: 'hand' | 'grid'; inertia?: boolean; resetKey?: unknown; universal?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const gesture = useRef({ pointerId: -1, x: 0, scroll: 0, dragging: false, suppress: false });
   const samples = useRef<PointerSample[]>([]);
@@ -44,6 +57,32 @@ export function HandSurface({ mode, inertia = false, resetKey, children }: { mod
     const entry = buttons.find(button => button === document.activeElement) ?? buttons.find(button => button.tabIndex === 0) ?? buttons[0];
     for (const button of buttons) button.tabIndex = button === entry ? 0 : -1;
   }, [children]);
+  useLayoutEffect(() => {
+    if (!universal || mode !== 'hand' || typeof ResizeObserver === 'undefined') return;
+    const element = ref.current!;
+    const updateEdges = () => {
+      element.toggleAttribute('data-fade-start', element.scrollLeft > 1);
+      element.toggleAttribute('data-fade-end', element.scrollWidth - element.clientWidth - element.scrollLeft > 1);
+    };
+    updateEdges();
+    element.addEventListener('scroll', updateEdges, { passive: true });
+    const observer = new ResizeObserver(() => {
+      // The native scrollbar has its own opaque mask band below the card viewport.
+      const style = getComputedStyle(element);
+      const border = parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
+      element.style.setProperty('--hand-scrollbar-height', `${Math.max(0, element.offsetHeight - element.clientHeight - border)}px`);
+      updateEdges();
+    });
+    observer.observe(element);
+    for (const button of element.querySelectorAll('.card-button')) observer.observe(button);
+    return () => {
+      observer.disconnect();
+      element.removeEventListener('scroll', updateEdges);
+      element.removeAttribute('data-fade-start');
+      element.removeAttribute('data-fade-end');
+      element.style.removeProperty('--hand-scrollbar-height');
+    };
+  }, [universal, mode, resetKey]);
   useEffect(() => {
     const element = ref.current!;
     if (mode !== 'hand') return;
@@ -70,10 +109,16 @@ export function HandSurface({ mode, inertia = false, resetKey, children }: { mod
     if (ref.current?.hasPointerCapture(pointerId)) ref.current.releasePointerCapture(pointerId);
     setTimeout(() => { gesture.current.suppress = false; }, 0);
   }
-  return <div ref={ref} className={`cards-area ${mode} ${dragging ? 'is-dragging' : ''}`} aria-label="카드 목록" aria-describedby="card-navigation-help"
+  return <div ref={ref} className={`cards-area ${mode} ${universal ? 'cards' : ''} ${dragging ? 'is-dragging' : ''}`} aria-label="카드 목록" aria-describedby="card-navigation-help"
     onFocusCapture={event => {
-      if (!(event.target instanceof HTMLButtonElement) || !event.target.matches('.card-button')) return;
-      for (const button of event.currentTarget.querySelectorAll<HTMLButtonElement>('.card-button')) button.tabIndex = button === event.target ? 0 : -1;
+      const target = event.target;
+      if (target instanceof HTMLButtonElement && target.matches('.card-button')) {
+        for (const button of event.currentTarget.querySelectorAll<HTMLButtonElement>('.card-button')) button.tabIndex = button === target ? 0 : -1;
+      }
+      if (universal && mode === 'hand' && target.matches(':focus-visible')) {
+        const card = target.closest('.card-item')?.querySelector<HTMLButtonElement>('.card-button');
+        if (card) revealHandCard(event.currentTarget, card);
+      }
     }}
     onKeyDown={event => {
       if (!(event.target instanceof HTMLButtonElement) || !event.target.matches('.card-button') || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -82,8 +127,15 @@ export function HandSurface({ mode, inertia = false, resetKey, children }: { mod
       const next = event.key === 'ArrowRight' ? Math.min(index + 1, buttons.length - 1) : event.key === 'ArrowLeft' ? Math.max(index - 1, 0) : event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : undefined;
       if (next === undefined) return;
       stopGlide();
-      event.preventDefault(); buttons[next]?.focus({ preventScroll: true });
-      buttons[next]?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+      event.preventDefault();
+      const button = buttons[next];
+      button?.focus({ preventScroll: true });
+      if (universal && mode === 'hand' && button) {
+        const hand = event.currentTarget;
+        if (event.key === 'Home') hand.scrollLeft = 0;
+        else if (event.key === 'End') hand.scrollLeft = hand.scrollWidth;
+        else revealHandCard(hand, button);
+      } else button?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     }}
     onDragStart={event => event.preventDefault()}
     onPointerDown={event => {

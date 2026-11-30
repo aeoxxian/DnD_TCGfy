@@ -206,7 +206,7 @@ D&D 행동 선택지를 TCG 손패로 살펴보는 Windows 오프라인 카드 �
 Windows 10/11 x64, Node.js **24.x**, npm 11.x 이상을 사용합니다. 최초 설치와 패키징 도구 다운로드에만 인터넷이 필요합니다. Sharp의 Windows native 파일이 필요하므로 optional dependencies를 생략하지 마세요.
 
 ```powershell
-cd C:\Users\HIKI\Desktop\DnD_TCG-FY\DnD_TCGfy_v1_0_Codex_Handoff
+# 저장소 루트에서 실행합니다.
 npm ci
 npm run dev
 ```
@@ -219,6 +219,8 @@ npm run dev
 ```
 
 아래 `npm ...`도 동일하게 `.\scripts\bootstrap-npm.ps1 ...`로 대체합니다.
+
+이전 버전 마이그레이션 테스트와 일부 Windows 검수 스크립트는 별도로 준비한 v1.3 테스트 프로필을 `repository-data/user-data`에서 읽습니다. 프로필과 로컬 검수 산출물은 Git에서 관리하지 않습니다.
 
 ```powershell
 npm run lint

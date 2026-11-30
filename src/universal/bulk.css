@@ -1,0 +1,4 @@
+/* P6 bulk-preview.html rules that differ from Normal. */
+/* p6-bulk-scroll.css */
+/* P6 accessibility repair: only overflowing Bulk cells become scrollable. */
+:where(.p6-board-root[data-board-mode="bulk"]) main.p6-app.bulk-mode .bulk-demo .bulk-cell { overflow-y:auto; scrollbar-width:thin; scrollbar-color:#8b633e #d8bb8d; }

@@ -208,12 +208,13 @@ export function transaction<T>(db: DatabaseSync, action: () => T): T {
   }
 }
 
-export function migrate(db: DatabaseSync, fromVersion: number): void {
+export function migrate(db: DatabaseSync, fromVersion: number, validate?: () => void): void {
   transaction(db, () => {
     for (const migration of migrations.filter(m => m.version > fromVersion)) {
       db.exec(migration.sql);
       db.prepare('INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)').run(migration.version, new Date().toISOString());
       db.exec(`PRAGMA user_version = ${migration.version}`);
     }
+    validate?.();
   });
 }

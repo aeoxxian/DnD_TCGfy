@@ -28,20 +28,14 @@ function Chips<T extends string>({ title, choices, selected, onChange, counts }:
   return <fieldset className="filter-group" data-filter-group={title}><legend>{title}</legend><div className="chips">{(Object.entries(choices) as [T, string][]).map(([key, name]) => <button key={key} type="button" aria-label={name} data-filter-value={key} aria-pressed={selected.includes(key)} onClick={() => onChange(toggleValue(selected, key))}>{name}{counts && <span aria-hidden="true"> · {counts[key] ?? 0}</span>}</button>)}</div></fieldset>;
 }
 
-export const Filters = memo(function Filters({ state, tags, onChange, cards = [] }: { state: LibraryState; tags: Tag[]; onChange: (patch: Partial<LibraryState>) => void; cards?: CardDefinition[] }) {
+export const Filters = memo(function Filters({ state, tags, onChange, cards = [], universal }: { state: LibraryState; tags: Tag[]; onChange: (patch: Partial<LibraryState>) => void; cards?: CardDefinition[]; universal?: boolean }) {
   const extraCount = state.actions.length + state.kinds.length + state.ranges.length + state.tagIds.length + Number(!!state.concentration) + Number(!!state.ritual);
   const activeCount = extraCount + state.roles.length + (state.query ? 1 : 0);
   const summary = filterSummary(state, tags);
   const quickAction = state.actions.length === 1 ? state.actions[0] : undefined;
-  return <section className="filters" aria-label="카드 검색 및 필터">
-    <div className="search-row"><label className="search-field"><span className="sr-only">카드 이름 검색</span><input id="card-name-search" aria-keyshortcuts="Control+f Meta+f" type="search" placeholder="카드 이름 검색" value={state.query} maxLength={200} onChange={event => onChange({ query: event.target.value })} /></label></div>
-    <div className="filter-strip">
-      <div className="role-filter"><button type="button" aria-pressed={!state.roles.length} onClick={() => onChange({ roles: [] })}>전체</button><Chips title="역할 필터" choices={ROLE_NAMES} selected={state.roles} onChange={roles => onChange({ roles })} /></div>
-    </div>
-    <div className="quick-actions" role="group" aria-label="행동 빠른 선택">{QUICK_ACTIONS.map(action => <button key={action} type="button" aria-pressed={quickAction === action} onClick={() => onChange({ actions: quickAction === action ? [] : [action] })}>{ACTION_NAMES[action]}</button>)}</div>
-    <div className="extra-filters">
-      <button type="button" className="extra-filters-toggle" popoverTarget={EXTRA_FILTERS_PANEL_ID} aria-haspopup="dialog" title={summary ? `적용 중: ${summary}` : '추가 필터'}>추가 필터{extraCount > 0 && <span className="filter-count" aria-label={`${extraCount}개 선택`}> · {extraCount}</span>}</button>
-      <div id={EXTRA_FILTERS_PANEL_ID} popover="auto" className="extra-filters-panel" role="dialog" aria-label="추가 필터">
+  const search = <input id="card-name-search" aria-keyshortcuts="Control+f Meta+f" type="search" placeholder="카드 이름 검색" value={state.query} maxLength={200} onChange={event => onChange({ query: event.target.value })} />;
+  const extraToggle = <button type="button" className="extra-filters-toggle" popoverTarget={EXTRA_FILTERS_PANEL_ID} aria-haspopup="dialog" title={summary ? `적용 중: ${summary}` : '추가 필터'}>추가 필터{extraCount > 0 && <span className="filter-count" aria-label={`${extraCount}개 선택`}> · {extraCount}</span>}</button>;
+  const extraPanel = <div id={EXTRA_FILTERS_PANEL_ID} popover="auto" className="extra-filters-panel" role="dialog" aria-label="추가 필터">
         <div className="extra-filters-head">
           <strong>추가 필터</strong>
           <button type="button" className="extra-filters-close" popoverTarget={EXTRA_FILTERS_PANEL_ID} popoverTargetAction="hide" aria-label="추가 필터 닫기">닫기</button>
@@ -57,9 +51,29 @@ export const Filters = memo(function Filters({ state, tags, onChange, cards = []
         <Chips title="사거리 필터" choices={RANGE_NAMES} selected={state.ranges} onChange={ranges => onChange({ ranges })} />
         <fieldset className="filter-group"><legend>태그 필터</legend><div className="chips">{tags.length ? tags.map(tag => <button key={tag.id} type="button" aria-pressed={state.tagIds.includes(tag.id)} onClick={() => onChange({ tagIds: toggleValue(state.tagIds, tag.id) })}>{tag.name}</button>) : <span className="muted">등록된 태그가 없습니다.</span>}</div></fieldset>
         <p className="filter-help">같은 분류는 하나라도, 서로 다른 분류는 모두 일치해야 합니다. 빠른 선택을 누르면 행동 경제 조건이 그 항목 하나로 바뀝니다.</p>
-      </div>
+      </div>;
+  const reset = <button type="button" className="filter-reset" disabled={!activeCount} onClick={() => onChange({ query: '', roles: [], actions: [], kinds: [], ranges: [], tagIds: [],
+      ...(state.concentration ? { concentration: undefined } : {}), ...(state.ritual ? { ritual: undefined } : {}) })}>필터 초기화</button>;
+  if (universal) return <nav className="filter" aria-label="카드 검색 및 필터">
+    <label className="search-wrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>{search}</label>
+    <button type="button" className={!state.roles.length ? "active" : undefined} aria-pressed={!state.roles.length} onClick={() => onChange({ roles: [] })}>전체</button>
+    {Object.entries(ROLE_NAMES).map(([key, name]) => {
+      const role = key as keyof typeof ROLE_NAMES;
+      return <button type="button" key={key} className={state.roles.includes(role) ? "active" : undefined} aria-pressed={state.roles.includes(role)} onClick={() => onChange({roles:toggleValue(state.roles, role)})}>{name}</button>;
+    })}
+    {QUICK_ACTIONS.map(action => <button type="button" key={action} className={quickAction===action ? "active" : undefined} aria-pressed={quickAction===action} onClick={() => onChange({actions:quickAction===action ? [] : [action]})}>{ACTION_NAMES[action]}</button>)}
+    {extraToggle}{extraPanel}{activeCount > 0 && reset}
+  </nav>;
+  return <section className="filters" aria-label="카드 검색 및 필터">
+    <div className="search-row"><label className="search-field"><span className="sr-only">카드 이름 검색</span>{search}</label></div>
+    <div className="filter-strip">
+      <div className="role-filter"><button type="button" aria-pressed={!state.roles.length} onClick={() => onChange({ roles: [] })}>전체</button><Chips title="역할 필터" choices={ROLE_NAMES} selected={state.roles} onChange={roles => onChange({ roles })} /></div>
     </div>
-    <button type="button" className="filter-reset" disabled={!activeCount} onClick={() => onChange({ query: '', roles: [], actions: [], kinds: [], ranges: [], tagIds: [],
-      ...(state.concentration ? { concentration: undefined } : {}), ...(state.ritual ? { ritual: undefined } : {}) })}>필터 초기화</button>
+    <div className="quick-actions" role="group" aria-label="행동 빠른 선택">{QUICK_ACTIONS.map(action => <button key={action} type="button" aria-pressed={quickAction === action} onClick={() => onChange({ actions: quickAction === action ? [] : [action] })}>{ACTION_NAMES[action]}</button>)}</div>
+    <div className="extra-filters">
+      {extraToggle}
+      {extraPanel}
+    </div>
+    {reset}
   </section>;
 });
