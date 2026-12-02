@@ -1,5 +1,6 @@
 import { useContext, useEffect, useId, useRef, type ReactNode, type RefObject } from 'react';
 import { UniversalUIContext } from '../universal/Context';
+import { universalSound } from '../universal/Sound';
 import '../universal/Interface.css';
 
 export function Modal({ title, onClose, children, wide = false, universal, focusFallback }: {
@@ -25,7 +26,7 @@ export function Modal({ title, onClose, children, wide = false, universal, focus
     };
   }, [fallbackRef]);
   return <dialog ref={ref} className={`modal ${wide ? 'modal-wide' : ''} ${useUniversal ? 'universal-ui' : ''}`}
-    data-universal-reviewed={universal ? '' : undefined} aria-labelledby={titleId} onCancel={event => { event.preventDefault(); event.stopPropagation(); onClose(); }}>
+    data-universal-reviewed={universal ? '' : undefined} aria-labelledby={titleId} onCancel={event => { event.preventDefault(); event.stopPropagation(); if (useUniversal) universalSound()?.click('UI/old_click'); onClose(); }}>
     <div className="modal-heading"><h2 id={titleId}>{title}</h2><button aria-label={`${title} 닫기`} onClick={onClose}>닫기</button></div>
     {useUniversal ? <div className="universal-dialog-body">{children}</div> : children}
   </dialog>;

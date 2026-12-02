@@ -48,6 +48,31 @@ function profile(f: Fixture, name = 'A') {
 function change(f: Fixture, characterId: string, action: ResourceAction) {
   return f.resources.change({ requestId: randomUUID(), characterId, expectedRevision: f.resources.snapshot(characterId).revision, action });
 }
+
+it('saves shared traits without spending, and rejects removing ritual while explicit options remain', () => {
+  const f=fixture();
+  try {
+    const a=profile(f), b=profile(f,'B');
+    const card=f.library.saveCards({cards:[{...info,kind:'spell',spellLevel:1}]}).cards[0];
+    f.library.setDeckCards({deckId:a.deckId,cardIds:[card.id]});
+    f.library.setDeckCards({deckId:b.deckId,cardIds:[card.id]});
+    const common={type:'save_costs' as const,cardId:card.id,expectedCardVersion:card.updatedAt,bindings:[]};
+    const traits={...common,scope:'character' as const,castOptions:card.castOptions,traitsOnly:true,traits:{concentration:true,ritual:true}};
+    const before=f.resources.snapshot(a.characterId);
+    expect(()=>change(f,a.characterId,traits)).toThrow(/공통 카드/);
+    change(f,a.characterId,{...traits,confirmShared:true});
+    const after=f.resources.snapshot(a.characterId);
+    expect(after.events).toEqual(before.events);
+    expect(after.resources).toEqual(before.resources);
+    expect(f.library.getLibrary().cards[0]).toMatchObject({concentration:true,ritual:true,castOptions:card.castOptions});
+    const saved=f.library.getLibrary().cards[0];
+    const options:CastOption[]=[...saved.castOptions,{id:'ritual',label:'의식',ritual:true,costs:[]}];
+    change(f,b.characterId,{...common,expectedCardVersion:saved.updatedAt,scope:'character',castOptions:options});
+    expect(()=>change(f,a.characterId,{...traits,expectedCardVersion:saved.updatedAt,confirmShared:true,traits:{ritual:false}})).toThrow(/종료|남아 있습니다/);
+    expect(f.resources.snapshot(b.characterId).costOverrides?.find(x=>x.cardId===card.id)?.castOptions).toEqual(options);
+    expect(f.library.getLibrary().cards[0].ritual).toBe(true);
+  } finally { f.store.close(); }
+});
 function use(f: Fixture, characterId: string, card: CardDefinition, optionId = card.castOptions[0].id, override = false) {
   const action = { type: 'use', cardId: card.id, optionId, choices: {} } as const;
   const { quote } = f.resources.preview({ characterId, action });

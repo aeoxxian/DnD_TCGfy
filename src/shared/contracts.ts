@@ -207,7 +207,7 @@ export type InitialRules = z.infer<typeof initialRulesSchema>;
 // v1.3: `addToDeck: false` registers into the library only while still checking `registrationTarget` (the deck the form showed).
 export const saveCardsSchema = z.strictObject({ cards: z.array(cardDraftSchema).min(1).max(100), registrationTarget: registrationTargetSchema.nullable().optional(), addToDeck: z.boolean().optional(), initialRules: initialRulesSchema.optional(), libraryRules: z.strictObject({ expectedCardVersion: z.string(), castOptions: cardSchema.shape.castOptions.max(12) }).optional() });
 export const libraryStateSchema = z.strictObject({
-  concentration: z.boolean().optional(), ritual: z.boolean().optional(),
+  concentration: z.boolean().optional(), ritual: z.boolean().optional(), upcastEffect: z.boolean().optional(),
   query: z.string().max(200), roles: z.array(roleSchema).max(8), actions: z.array(actionSchema).max(6),
   kinds: z.array(kindSchema).max(6), ranges: z.array(rangeSchema).max(5), tagIds: z.array(idSchema).max(100),
   viewScope: z.enum(['library', 'deck']), activeCharacterId: idSchema.optional(),

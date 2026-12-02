@@ -58,7 +58,9 @@ const adjustActionSchema = z.strictObject({ type: z.literal('adjust'), resourceI
 export const previewRequestSchema = z.strictObject({ characterId: idSchema, action: z.discriminatedUnion('type', [usePreviewActionSchema,recoverActionSchema,adjustActionSchema]) });
 export type PreviewRequest = z.input<typeof previewRequestSchema>;
 const scopeFields = { scope: scopeSchema, ownerCardId: idSchema.optional() };
-export const saveCostsActionSchema = z.strictObject({ type: z.literal('save_costs'), spellLevel: z.number().int().min(0).max(9).optional(), scope: z.enum(['shared','character']).default('shared'), confirmShared: z.boolean().default(false), expectedCardVersion: z.string().optional(), cardId: idSchema, castOptions: cardSchema.shape.castOptions.max(12).refine(options => options.reduce((total, option) => total + option.costs.length, 0) <= 100, '카드 한 장에 비용은 100개까지 지정할 수 있습니다.'), bindings: z.array(z.strictObject({ costKey: z.string().min(1).max(128), resourceInstanceId: idSchema })).max(100) });
+export const cardTraitsSchema = z.strictObject({ concentration: z.boolean().optional(), ritual: z.boolean().optional(), upcastEffect: z.boolean().optional() });
+export type CardTraitsPatch = z.infer<typeof cardTraitsSchema>;
+export const saveCostsActionSchema = z.strictObject({ type: z.literal('save_costs'), traits: cardTraitsSchema.optional(), traitsOnly: z.boolean().optional(), spellLevel: z.number().int().min(0).max(9).optional(), scope: z.enum(['shared','character']).default('shared'), confirmShared: z.boolean().default(false), expectedCardVersion: z.string().optional(), cardId: idSchema, castOptions: cardSchema.shape.castOptions.max(12).refine(options => options.reduce((total, option) => total + option.costs.length, 0) <= 100, '카드 한 장에 비용은 100개까지 지정할 수 있습니다.'), bindings: z.array(z.strictObject({ costKey: z.string().min(1).max(128), resourceInstanceId: idSchema })).max(100) });
 export const resourceActionSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('create_resource'), template: templateDraftSchema, ...scopeFields }),
   z.strictObject({ type: z.literal('save_template'), template: templateDraftSchema }),

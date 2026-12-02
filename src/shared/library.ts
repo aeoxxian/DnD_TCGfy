@@ -20,6 +20,7 @@ export function filterCards(cards: CardDefinition[], state: LibraryState, deckCa
     (!state.actions.length || state.actions.some(action => card.actions.includes(action))) &&
     (!state.concentration || card.concentration === true) &&
     (!state.ritual || card.ritual === true) &&
+    (!state.upcastEffect || card.upcastEffect === true) &&
     (!state.kinds.length || state.kinds.includes(card.kind)) &&
     (!state.ranges.length || state.ranges.includes(card.range.kind)) &&
     (!state.tagIds.length || state.tagIds.some(id => card.tags.includes(id))),

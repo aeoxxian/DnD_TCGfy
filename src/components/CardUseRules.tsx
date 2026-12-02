@@ -1,6 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import type { CardDefinition } from '../shared/contracts';
-import { effectiveCard } from '../shared/casting';
+import { CardTraits, useCardTraits } from './CardMetadataFields';
+import { canUseHigherSlot, effectiveCard } from '../shared/casting';
 import { ResourceDefinitionPicker, useResourceDefinitions } from './ResourceDefinitionPicker';
 import { buildBasicRule, inferredAutomaticCost, classSlotResources, describeUseRules, emptyBasicRule, inferBasicRule, type BasicRuleDraft, type BasicRuleKind } from '../shared/use-rules';
 import { AdvancedCardCostEditor } from './CardCostEditor';
@@ -18,10 +19,12 @@ export function CardCostEditor(props:Props){
 }
 function BasicRules({card,controller,onSaved,onClose,scope,setScope,onAdvanced}:Props&{scope:'shared'|'character';setScope:(scope:'shared'|'character')=>void;onAdvanced:()=>void}){
   const snapshot=controller.snapshot!;
+  const traits=useCardTraits(card);
   const catalog=useResourceDefinitions();const [revision]=useState(snapshot.revision);const radioName=useId();
   const original=useMemo(()=>scope==='shared'?card:effectiveCard(card,snapshot),[card,scope,snapshot]);
   const [inferred]=useState(()=>inferBasicRule(original,snapshot));const legacy=!inferred;const unconfigured=original.costStatus==='unconfigured';
   const [draft,setDraft]=useState<BasicRuleDraft>(()=>inferred??emptyBasicRule(card));const [chosen,setChosen]=useState(!legacy&&!unconfigured);
+  const [costsEdited,setCostsEdited]=useState(false);
   const [ids]=useState(()=>({optionId:original.castOptions[0].id,costKey:original.castOptions.length===1&&original.castOptions[0].costs.length===1?original.castOptions[0].costs[0].costKey:crypto.randomUUID()}));
   const [review,setReview]=useState(false);const [conversionConfirmed,setConversionConfirmed]=useState(false);const [sharedConfirmed,setSharedConfirmed]=useState(false);const [localError,setLocalError]=useState('');
   const [restore,setRestore]=useState(false);
@@ -36,10 +39,13 @@ function BasicRules({card,controller,onSaved,onClose,scope,setScope,onAdvanced}:
   const affected=snapshot.sharedCostUsers?.[card.id]??0;
   const baseChanged=proposal?.spellLevel!==undefined&&proposal.spellLevel!==card.spellLevel;
   const sharedChange=!!proposal&&(baseChanged||scope==='shared'&&(card.costStatus==='unconfigured'||JSON.stringify(proposal.castOptions)!==JSON.stringify(card.castOptions)));
-  const needsShared=affected>0&&sharedChange;
+  const needsShared=affected>0&&sharedChange||!!traits.patch&&(scope==='character'||affected>0);
+  const traitsOnly=!!traits.patch&&!costsEdited;
+  const canEnhance=canUseHigherSlot({...card,spellLevel:costsEdited?proposal?.spellLevel??card.spellLevel:card.spellLevel},
+    costsEdited?proposal?.castOptions??original.castOptions:original.castOptions);
   const before=describeUseRules(original.castOptions,snapshot.bindings.filter(value=>value.cardId===card.id),snapshot.resources);
   const after=proposal?describeUseRules(proposal.castOptions,proposal.bindings,snapshot.resources):[];
-  function update(patch:Partial<BasicRuleDraft>){setDraft({...draft,...patch});setReview(false);setConversionConfirmed(false);setSharedConfirmed(false);setLocalError('');}
+  function update(patch:Partial<BasicRuleDraft>){setCostsEdited(true);setDraft({...draft,...patch});setReview(false);setConversionConfirmed(false);setSharedConfirmed(false);setLocalError('');}
   function automatic() {
     const cost=original.castOptions[0]?.costs[0];
     const converted=cost&&inferredAutomaticCost(card.id,cost,selected,snapshot.resources);
@@ -48,12 +54,19 @@ function BasicRules({card,controller,onSaved,onClose,scope,setScope,onAdvanced}:
     if(!converted&&selected)setLocalError('자동 연결에서 사용할 자원 정의를 선택해 주세요. 같은 정의의 자원이 여러 개면 직접 지정할 수 있습니다.');
   }
   async function save(){
-    if(!proposal||needsDefinition)return;
+    if(needsDefinition||needsShared&&(traitsOnly||!legacy||review)&&!sharedConfirmed)return;
+    if(traitsOnly){
+      if(await controller.perform({type:'save_costs',scope,confirmShared:sharedConfirmed,expectedCardVersion:card.updatedAt,cardId:card.id,traits:traits.patch,traitsOnly:true,castOptions:original.castOptions,bindings:[]},revision)){await onSaved();onClose();}
+      return;
+    }
+    if(!proposal)return;
     if(legacy&&!review){setReview(true);return;}
     if(legacy&&!conversionConfirmed)return;
-    if(await controller.perform({type:'save_costs',scope,confirmShared:sharedConfirmed,expectedCardVersion:card.updatedAt,cardId:card.id,...proposal},revision)){await onSaved();onClose();}
+    if(await controller.perform({type:'save_costs',scope,confirmShared:sharedConfirmed,expectedCardVersion:card.updatedAt,cardId:card.id,...proposal,traits:traits.patch},revision)){await onSaved();onClose();}
   }
   return <form className="basic-use-rules" onSubmit={event=>{event.preventDefault();void save().catch(()=>setLocalError('저장 결과를 확인하지 못했습니다. 다시 불러온 규칙을 확인해 주세요.'));}}>
+    <p className="manager-help">특수 사용 속성은 공통 카드에 저장되며 이 카드를 사용하는 모든 캐릭터에 적용됩니다.</p>
+    <CardTraits value={traits.value} allowEnhancement={canEnhance} disabled={controller.busy} onChange={patch=>{traits.change(patch);setSharedConfirmed(false);}}/>
     {unconfigured&&<p className="registration-note">{card.ownedResources?.length?'현재 카드 고유 자원만 차감합니다. 아래에서 다른 사용 비용을 지정할 수 있습니다.':'비용 미설정 카드입니다. 아래에서 무소모 또는 사용할 자원을 명시적으로 선택해 주세요.'}</p>}
     <p className="manager-help">이 카드가 사용하는 자원과 한 번에 쓰는 양을 정하세요. 설정만으로 자원이 차감되지는 않습니다.</p>
     <label className="form-field">적용 대상<select aria-label="적용 대상" disabled={controller.busy} value={scope} onChange={event=>setScope(event.target.value as 'shared'|'character')}><option value="shared">이 카드를 쓰는 모든 캐릭터</option><option value="character">이 캐릭터만</option></select></label>
@@ -90,8 +103,8 @@ function BasicRules({card,controller,onSaved,onClose,scope,setScope,onAdvanced}:
     </details>
     {proposal&&chosen&&!legacy&&<p className="rule-save-summary"><strong>저장할 내용</strong> {after[0]?.replace(/^[^:]*:\s*/,'')}{baseChanged?` · 기본 주문 ${card.spellLevel??'미지정'} → ${proposal.spellLevel}레벨`:''}</p>}
     {proposal&&chosen&&legacy&&review&&<section className="rule-save-preview" aria-label="사용 규칙 변경 미리보기"><h3>{legacy?'기존 설정에서 다음과 같이 변경합니다':'저장할 사용 규칙'}</h3>{legacy&&<><h4>변경 전</h4><ul>{before.map((text,i)=><li key={i}>{text}</li>)}</ul><h4>변경 후</h4></>}<ul>{after.map((text,i)=><li key={i}>{text}</li>)}</ul>{proposal.spellLevel!==undefined&&<p>기본 주문 레벨: {card.spellLevel??'미지정'} → {proposal.spellLevel}</p>}{legacy&&<label className="checkbox-line"><input type="checkbox" aria-label="기존 설정 전환 확인" checked={conversionConfirmed} onChange={event=>setConversionConfirmed(event.target.checked)}/>기존 {original.castOptions.length}개 사용 방식과 비용을 위의 한 가지 규칙으로 바꾸는 것을 확인했습니다.</label>}</section>}
-    {needsShared&&(!legacy||review)&&<label className="checkbox-line"><input type="checkbox" aria-label="공통 비용 변경 영향 확인" checked={sharedConfirmed} onChange={event=>setSharedConfirmed(event.target.checked)}/>다른 캐릭터 {affected}명의 공통 사용 규칙 또는 기본 주문 레벨에 미치는 영향을 확인했습니다.</label>}
+    {needsShared&&(traitsOnly||!legacy||review)&&<label className="checkbox-line"><input type="checkbox" aria-label="공통 비용 변경 영향 확인" checked={sharedConfirmed} onChange={event=>setSharedConfirmed(event.target.checked)}/>공통 카드 변경이 다른 캐릭터 {affected}명의 사용 규칙 또는 특수 사용 속성에 미치는 영향을 확인했습니다.</label>}
     {(invalid||localError||controller.error)&&<p className="resource-error" role="alert">{invalid||localError||controller.error}</p>}
-    <div className="modal-actions"><button type="button" onClick={onClose} disabled={controller.busy}>취소</button>{chosen&&<button type="submit" disabled={controller.busy||!proposal||needsDefinition||needsShared&&(!legacy||review)&&!sharedConfirmed||legacy&&review&&!conversionConfirmed}>{legacy&&!review?'변경 미리보기':'사용 규칙 저장'}</button>}</div>
+    <div className="modal-actions"><button type="button" onClick={onClose} disabled={controller.busy}>취소</button>{(chosen||traitsOnly)&&<button type="submit" disabled={controller.busy||(!proposal&&!traitsOnly)||needsDefinition||needsShared&&(traitsOnly||!legacy||review)&&!sharedConfirmed||legacy&&review&&!conversionConfirmed}>{!traitsOnly&&legacy&&!review?'변경 미리보기':'사용 규칙 저장'}</button>}</div>
   </form>;
 }

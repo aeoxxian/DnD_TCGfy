@@ -13,7 +13,7 @@ import { ClassStore, type ClassUndo } from './class-store';
 import { classInputSchema } from '../src/shared/class-contracts';
 import type { ClassInput } from '../src/shared/class-contracts';
 import { ResourceError, maximums, assertResource, planUse, planRecovery, planAdjustment, applyChanges, type CapacityProfile } from '../src/shared/resource-engine';
-import { resolveCastOption, resolveCostResource } from '../src/shared/casting';
+import { canUseHigherSlot, resolveCastOption, resolveCostResource } from '../src/shared/casting';
 
 interface TemplateRow { id: string; key: string; name: string; kind: 'counter'|'slot_track'; source: 'class_2014'|'user'; version: number; definition_json: string }
 interface InstanceRow { id: string; character_id: string; template_id: string; overrides_json: string; current_state_json: string; preset_key?: string | null; definition_id?: string; owner_card_name?: string | null; active?: number; retired?: number }
@@ -230,6 +230,36 @@ export class ResourceStore {
         } else if (action.type === 'save_costs') {
           barrier = !newCardRegistration;
           const card = this.getCard(action.cardId,snapshot.characterId); const options = cardSchema.shape.castOptions.max(12).parse(action.castOptions);
+          const shared=this.getCard(card.id);
+          if (action.expectedCardVersion !== undefined && action.expectedCardVersion !== shared.updatedAt ||
+              action.traits && action.expectedCardVersion !== shared.updatedAt) {
+            throw new UserInputError('공통 카드가 변경됐습니다. 비용 설정을 다시 열어 주세요.');
+          }
+          if (action.traitsOnly && !action.traits) throw new UserInputError('저장할 특수 사용 속성이 없습니다.');
+          const traits = Object.fromEntries(Object.entries(action.traits ?? {}).filter(([key, value]) => value !== !!shared[key as keyof typeof action.traits]));
+          if (Object.keys(traits).length) {
+            if ((action.scope === 'character' || (snapshot.sharedCostUsers?.[card.id] ?? 0) > 0) && !action.confirmShared) {
+              throw new UserInputError('특수 사용 속성은 공통 카드의 변경입니다. 다른 캐릭터에도 적용되는지 확인해 주세요.');
+            }
+            const overrides = (this.db.prepare('SELECT character_id,cast_options_json FROM character_cost_overrides WHERE card_id=?').all(card.id) as {character_id:string;cast_options_json:string}[])
+              .filter(row => action.traitsOnly || action.scope === 'shared' || row.character_id !== characterId)
+              .flatMap(row => cardSchema.shape.castOptions.parse(JSON.parse(row.cast_options_json)));
+            const nextOptions = action.traitsOnly ? shared.castOptions : action.scope === 'shared' ? options : [...shared.castOptions,...options];
+            const allOptions = [...nextOptions,...overrides];
+            if (traits.ritual === false && allOptions.some(option => option.ritual)) {
+              throw new UserInputError('의식 시전용으로 지정된 사용 방식이 남아 있습니다. 공통 및 캐릭터 전용 규칙에서 해당 지정을 먼저 변경해 주세요.');
+            }
+            if (traits.upcastEffect === true && !canUseHigherSlot({...shared,spellLevel:action.traitsOnly ? shared.spellLevel : action.spellLevel ?? shared.spellLevel},allOptions)) {
+              throw new UserInputError('상위 슬롯을 사용할 수 있는 규칙에서만 효과 강화를 지정할 수 있습니다.');
+            }
+            this.db.prepare("UPDATE card_definitions SET attributes_json=json_patch(attributes_json,json(?)),updated_at=? WHERE id=?")
+              .run(JSON.stringify(traits),new Date().toISOString(),card.id);
+          }
+          if (action.traitsOnly) {
+            this.db.prepare('INSERT INTO resource_requests(request_id,character_id,fingerprint,event_id,occurred_at) VALUES (?,?,?,?,?)')
+              .run(request.requestId,characterId,fingerprint,null,new Date().toISOString());
+            return { snapshot: this.snapshot(characterId), replayed: false };
+          }
           if (new Set(options.map(option => option.id)).size !== options.length) throw new UserInputError('사용 방식 ID가 중복됩니다.');
           const keys = new Set(options.flatMap(option => option.costs.map(cost => cost.costKey)));
           if (new Set(action.bindings.map(binding => binding.costKey)).size !== action.bindings.length) throw new UserInputError('비용별 연결이 중복됩니다.');
@@ -245,8 +275,6 @@ export class ResourceStore {
               catch (error) { throw new UserInputError((error as Error).message); }
             }
           }
-          const shared=this.getCard(card.id);
-          if(action.expectedCardVersion!==undefined&&action.expectedCardVersion!==shared.updatedAt)throw new UserInputError('공통 카드가 변경됐습니다. 비용 설정을 다시 열어 주세요.');
           const baseChanged=action.spellLevel!==undefined&&action.spellLevel!==shared.spellLevel;
           if(action.spellLevel!==undefined&&shared.kind!=='spell')throw new UserInputError('주문 카드에만 기본 주문 레벨을 지정할 수 있습니다.');
           if((baseChanged||action.scope==='shared'&&(shared.costStatus==='unconfigured'||JSON.stringify(shared.castOptions)!==JSON.stringify(options)))&&(snapshot.sharedCostUsers?.[card.id]??0)>0&&!action.confirmShared)throw new UserInputError('다른 캐릭터에 영향을 주는 공통 비용/기본 주문 레벨 수정에 동의해 주세요.');

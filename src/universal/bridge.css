@@ -70,6 +70,14 @@
 }
 .p6-board-root .card:has(.has-alpha) { background: none; box-shadow: none; border-color: transparent; }
 .p6-board-root .card:has(.has-alpha)::after { content: none; }
+.p6-board-root :is(.p6-hand,.inplay,.used-pile) .card:has(.has-alpha) { overflow: visible; }
+.p6-board-root :is(.p6-hand,.inplay,.used-pile) .image-face.has-alpha > img:first-child {
+  --alpha-shadow-angle: 33deg;
+  filter: drop-shadow(calc(1.5px * cos(var(--alpha-shadow-angle))) calc(1.5px * sin(var(--alpha-shadow-angle))) 1px #080402d4)
+    drop-shadow(calc(4px * cos(var(--alpha-shadow-angle))) calc(4px * sin(var(--alpha-shadow-angle))) 2.2px #08040291);
+}
+.p6-board-root .used-under .image-face.has-alpha > img:first-child { --alpha-shadow-angle: 24deg; }
+.p6-board-root .shared-piles .used-pile > .card:has(.has-alpha) { box-shadow: none; }
 .p6-board-root .card .card-unusable-back {
   position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: .75;
   border: 0; z-index: 2; pointer-events: none;
@@ -146,6 +154,9 @@
   .p6-board-root .bulk-mode :is(.card-batch-check, .bulk-cell) input[type="checkbox"]:checked::after { content: none; }
 }
 .p6-board-root .inplay .preview-button { display: flex; cursor: zoom-in; }
+.p6-board-root .p6-app:not(.bulk-mode) .inplay .preview-button {
+  width: min(97cqw, calc(86cqh / 1.458));
+}
 .p6-board-root .hand-header {
   position: absolute; z-index: 4; inset: clamp(14px,1.7vh,19px) clamp(25px,3.8vw,66px) auto;
   display: grid; grid-template-columns: minmax(0,1fr) clamp(98px,13vw,158px) minmax(0,1fr);
@@ -223,13 +234,19 @@
   display: flex; justify-content: center; align-items: center; gap: 5px;
   width: 100%; min-height: 22px; margin: 0; padding: 2px 5px;
   font-size: 11px; font-weight: 600; line-height: 1.2;
-  background: #48301e; color: #fff0d3; border: 1px solid #b48a57; border-radius: 4px;
+  background: linear-gradient(#3a2c24,#20160f); color: #ebd8bc; border: 1px solid #715136; border-radius: 4px;
+  box-shadow: 0 2px 2px #000a, inset 0 1px 0 #b28c563a, inset 0 -2px 1px #0005;
+  transition: box-shadow 70ms, filter 70ms;
 }
-.p6-board-root .recovery .undo-button:not(:disabled):hover { background: #604125; }
-.p6-board-root .recovery .undo-button:not(:disabled):active { background: #321e13; }
-.p6-board-root .recovery .undo-button:focus-visible { outline: 2px solid #f0ca86; outline-offset: -2px; }
+.p6-board-root .recovery .undo-button:not(:disabled):is(:hover,:focus-visible) {
+  outline: 1.5px solid #ad7641; outline-offset: -1px; filter: brightness(1.16); box-shadow: var(--ui-glow);
+}
+.p6-board-root .recovery .undo-button:not(:disabled):active {
+  background: linear-gradient(#241710,#3a2c24);
+  box-shadow: inset 0 2px 5px #000a, var(--ui-glow);
+}
 .p6-board-root .recovery .undo-button:disabled {
-  opacity: 1; color: #cbb79b; background: #2b2018; border-color: #80674c;
+  opacity: 1; color: #cbb79b; background: #2b2018; border-color: #80674c; box-shadow: none;
 }
 .p6-board-root .recovery .undo-icon { font-size: 1.3em; line-height: 1; }
 .p6-board-root .shared-piles .pile-button {
@@ -263,6 +280,8 @@
   --hand-fade-end: 0px;
   --hand-scrollbar-height: 0px;
 }
+.p6-board-root .p6-hand .cards-area.hand { overflow-x: scroll; }
+.p6-board-root .p6-hand .cards-area.hand[data-no-horizontal-overflow] { scrollbar-color: transparent transparent; }
 @media (max-width: 1200px), (max-height: 560px) {
   /* Keep compact Bulk hands centered only when every card fits. */
   .p6-board-root .p6-app.bulk-mode .cards-area.hand { justify-content: safe center; }
@@ -300,7 +319,35 @@
 
 
 /* A narrow reading area can scroll without moving the paper frame or use controls. */
-.p6-board-root .p6-detail-reading { display: contents; }
+.p6-board-root .detail .p6-detail-reading {
+  display: flex; flex: 1 1 0; flex-direction: column; gap: 3px;
+  min-block-size: 1.5em; min-inline-size: 0; overflow: auto;
+  padding-inline-end: 24px; scrollbar-color: #8b633e #d8bb8d;
+}
+.p6-board-root .detail .p6-detail-reading > * { flex-shrink: 0; }
+.p6-board-root .detail .p6-description { overflow: visible; }
+.p6-board-root .detail .p6-description .description { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+.p6-board-root .detail .card-use {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 8px;
+  flex: none; min-width: 0;
+}
+.p6-board-root .detail .use-options-scroll {
+  display: flex; flex-wrap: wrap; align-items: start; gap: 4px 10px;
+  max-block-size: clamp(32px, 11vh, 132px); scrollbar-color: #8b633e #d8bb8d;
+}
+.p6-board-root .detail .use-options-scroll > :not(.form-field) { flex: 0 0 100%; }
+.p6-board-root .detail .use-options-scroll .form-field { flex: 1 1 120px; min-width: 0; margin: 0; }
+.p6-board-root .detail .use-options-scroll :is(select,input) { min-width: 0; max-width: 100%; }
+.p6-board-root .detail .use-confirmation { max-inline-size: clamp(108px, 18vw, 230px); }
+.p6-board-root .detail .use-confirmation .exception-button { min-inline-size: 0; padding-inline: 6px; overflow-wrap: anywhere; }
+.p6-board-root .detail .use-button.seal {
+  inline-size: clamp(49px, 8.9vh, 80px); block-size: clamp(49px, 8.9vh, 80px);
+  font-size: clamp(10px, 1.45vh, 14px); transition: transform 70ms, filter 70ms;
+}
+.p6-board-root .detail .use-button.seal:not(:disabled):active {
+  transform: translateY(1px) scale(.96); filter: brightness(.88) drop-shadow(0 1px 1px #3b170baa);
+}
+.p6-board-root .detail .use-button.seal[aria-busy=true] { cursor: wait; opacity: .65; }
 @media (max-height: 560px) {
   .p6-board-root .detail .p6-detail-reading {
     display: flex; flex-direction: column; gap: 2px;
@@ -312,7 +359,10 @@
   .p6-board-root .detail .p6-description .description {
     display: block; white-space: pre-wrap; overflow-wrap: anywhere;
   }
-  .p6-board-root .detail .use-options-scroll { max-block-size: 44px; }
+  .p6-board-root .detail .use-options-scroll { max-block-size: 59px; }
+  .p6-board-root .detail .use-options-scroll :is(select,input) { min-height: 24px; height: 24px; padding-block: 2px; }
+  .p6-board-root .detail .use-button.seal { inline-size: 45px; block-size: 45px; }
+  .p6-board-root .p6-app:not(.bulk-mode) .inplay .preview-button { width: min(92cqw, calc(82cqh / 1.458)); }
   .p6-board-root .detail .card-use { flex-shrink: 0; }
 }
 .universal-lightbox .lightbox-description > [role="region"] {
@@ -372,8 +422,29 @@
   width: calc(16px / sqrt(2)); height: calc(16px / sqrt(2));
   border: 1px solid currentColor; transform: translate(-50%,-50%) rotate(45deg);
 }
+.p6-board-root .ledger .resource-gems .gem::before {
+  border-color: oklch(from currentColor calc(l * .7) c h);
+}
 .p6-board-root .ledger .resource-gems .filled::before { background: currentColor; }
-.p6-board-root .ledger .resource-gems.low-contrast .filled::before { border-color: #49321e; }
+.p6-board-root .ledger .gem-facets {
+  position: absolute;
+  inset: 8.838835%;
+  clip-path: polygon(50% 0%,100% 50%,50% 100%,0% 50%);
+}
+.p6-board-root .ledger .gem-facets i { position: absolute; inset: 0; }
+.p6-board-root .ledger .gem-upper {
+  background: var(--gem-facet-upper);
+  clip-path: polygon(50% 0%,50% 25%,25% 50%,0% 50%);
+}
+.p6-board-root .ledger .gem-table {
+  background: var(--gem-facet-table);
+  clip-path: polygon(50% 25%,75% 50%,50% 75%,25% 50%);
+}
+.p6-board-root .ledger .gem-lower {
+  background: var(--gem-facet-lower);
+  clip-path: polygon(100% 50%,50% 100%,50% 75%,75% 50%);
+}
+.ledger-combustion { position: fixed; z-index: 8; pointer-events: none; }
 .p6-board-root .ledger .resource-gems.sapphire { color: var(--slot-gem,#3b557d); }
 .p6-board-root .ledger .resource-gems.amber { color: #785121; }
 .p6-board-root .ledger .resource-group[data-group=pact] .resource-gems { color: var(--slot-gem,#643c70); }

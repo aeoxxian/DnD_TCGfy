@@ -1,11 +1,34 @@
 import { Fragment, useLayoutEffect, useRef } from 'react';
 
-export function UniversalCount({ value }: { value: number }) {
+function adaptivePulse(el: HTMLElement) {
+  let last = -Infinity;
+  let pulse: Animation | undefined;
+  return {
+    request(time: number) {
+      if (time - last < 80) return;
+      last = time;
+      pulse?.cancel();
+      pulse = el.animate([
+        {transform:'scale(1.24)', textShadow:'0 1px 2px #170b04, 0 0 5px #edbd78ef, 0 0 11px #e0bb6ebf, 0 0 16px #db9c466a'},
+        {transform:'none', textShadow:getComputedStyle(el).textShadow},
+      ], {duration:100, easing:'ease-out'});
+    },
+    cancel() { pulse?.cancel(); },
+  };
+}
+
+export function UniversalCount({ value, shuffle = 0, scope, reducedMotion }: {
+  value: number; shuffle?: number; scope?: string; reducedMotion?: boolean;
+}) {
   const ref = useRef<HTMLSpanElement>(null);
   const previous = useRef(value);
+  const previousShuffle = useRef(shuffle);
+  const pulseForCount = useRef<ReturnType<typeof adaptivePulse> | undefined>(undefined);
   useLayoutEffect(() => {
     const el = ref.current;
     const pile = el?.parentElement;
+    const counter = el?.firstChild;
+    if (counter instanceof Text) counter.data = String(value);
     if (!el || !pile || typeof ResizeObserver !== 'function' || typeof window.matchMedia !== 'function') return;
     const canvas = document.createElement('canvas').getContext('2d');
     if (!canvas) return;
@@ -23,17 +46,45 @@ export function UniversalCount({ value }: { value: number }) {
     const forced = matchMedia('(forced-colors: active)');
     const changed = previous.current !== value;
     previous.current = value;
-    const animation = changed && !reduced.matches && !forced.matches && !el.closest('[data-reduced-motion=true]') ? el.animate([
+    const shuffled = previousShuffle.current !== shuffle;
+    previousShuffle.current = shuffle;
+    const motion = !reducedMotion && !reduced.matches && !forced.matches && !el.closest('[data-reduced-motion=true]');
+    const animation = changed && !shuffled && motion ? el.animate([
       {transform:'translateY(2px) scale(.94)',opacity:.78},
       {transform:'translateY(-1px) scale(1.05)',opacity:1,offset:.36,
         textShadow:value ? '0 1px 2px #170b04, 0 0 5px #edbd78d9, 0 0 11px #e0bb6eae, 0 0 16px #db9c4660' : getComputedStyle(el).textShadow},
       {transform:'none',opacity:1},
     ], {duration:240,easing:'cubic-bezier(.22,.61,.36,1)'}) : undefined;
-    const stop = () => animation?.cancel();
+    const pulse = pulseForCount.current ??= adaptivePulse(el);
+    let frame = 0;
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      animation?.cancel();
+      pulse.cancel();
+      if (counter instanceof Text) counter.data = String(value);
+    };
+    if (shuffled && value && motion && counter instanceof Text) {
+      const started = performance.now();
+      let displayed = 0;
+      counter.data = '0';
+      pulse.request(started);
+      const step = (time: number) => {
+        const t = Math.max(0, Math.min(1, (time - started) / 800));
+        const progress = t < .5 ? 2 * t * t : 1 - 2 * (1 - t) ** 2;
+        const next = Math.floor(value * progress);
+        if (displayed !== next) {
+          displayed = next;
+          counter.data = String(next);
+          pulse.request(performance.now());
+        }
+        if (t < 1) frame = requestAnimationFrame(step);
+      };
+      frame = requestAnimationFrame(step);
+    }
     reduced.addEventListener('change', stop);
     forced.addEventListener('change', stop);
-    return () => { observer.disconnect(); stop(); reduced.removeEventListener('change', stop); forced.removeEventListener('change', stop); };
-  }, [value]);
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); animation?.cancel(); pulse.cancel(); reduced.removeEventListener('change', stop); forced.removeEventListener('change', stop); };
+  }, [value, shuffle, scope, reducedMotion]);
   return <span ref={ref} className="count" data-zero={value === 0} aria-hidden="true">{value}</span>;
 }
 
@@ -88,8 +139,9 @@ export function alignUsedHalo(pile: HTMLElement, halo: HTMLElement) {
   });
 }
 
-export function shuffleUniversalPile(pile: HTMLElement, commit: () => void) {
+export function shuffleUniversalPile(pile: HTMLElement, commit: () => void, onStart?: () => void) {
   if (pile.dataset.shuffling === 'true') return;
+  onStart?.();
   const cards = [...pile.querySelectorAll<HTMLElement>(':scope > .deck-front, :scope > .deck-layer')];
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   if (cards.length < 2 || reduced.matches || pile.closest('[data-reduced-motion=true]')) { commit(); return; }

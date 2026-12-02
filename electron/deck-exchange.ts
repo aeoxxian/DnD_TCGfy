@@ -24,7 +24,7 @@ const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(va
 
 export function parseDeckDocument(input: unknown): DeckDocument {
   if (typeof input !== 'object' || input === null || !('format' in input) || input.format !== DECK_FORMAT) {
-    throw new UserInputError('DnD TCG-fy 덱 JSON 파일을 선택해 주세요.');
+    throw new UserInputError('TCGFY 덱 JSON 파일을 선택해 주세요.');
   }
   if (!('schemaVersion' in input) || input.schemaVersion !== DECK_VERSION) throw new UserInputError('지원하지 않는 덱 JSON 버전입니다.');
   const result = deckDocumentSchema.safeParse(input);

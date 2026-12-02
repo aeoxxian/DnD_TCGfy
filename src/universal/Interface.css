@@ -182,16 +182,16 @@ dialog.modal.universal-ui::after {
 }
 
 /* Chromium's customizable select keeps native field state, option navigation and form semantics. */
-.p6-board-root .card-use .slot-level-select {
+.p6-board-root .card-use :is(select,input[type=number]) {
   color-scheme: light;
   color: #3a2819;
   background-color: #f2dfb8;
   border-color: #8b633e;
 }
-.p6-board-root .card-use .slot-level-select:not(:disabled):is(:hover,:focus-visible) {
+.p6-board-root .card-use :is(select,input[type=number]):not(:disabled):is(:hover,:focus-visible) {
   background-color: #f8e8c8;
 }
-.p6-board-root .card-use .slot-level-select:disabled {
+.p6-board-root .card-use :is(select,input[type=number]):disabled {
   opacity: 1;
   color: #5b412b;
   background-color: #e2cca5;
@@ -258,7 +258,7 @@ dialog.modal.universal-ui .universal-select:focus-visible {
   }
   .p6-board-root .choice .universal-select option:is(:hover,:focus-visible),
   :is(.universal-ui,.p6-board-root) select option:is(:hover,:focus-visible) { background: #edd2a7; outline: 1px solid #996533; outline-offset: -1px; }
-  .p6-board-root .card-use .slot-level-select option:disabled {
+  .p6-board-root .card-use select option:disabled {
     opacity: 1;
     color: #5b412b;
     background: #e2cca5;

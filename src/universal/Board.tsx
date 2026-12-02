@@ -121,7 +121,7 @@ export function UniversalBoard({ character, deck, actions, filter, bulk, bulkMod
           <div className="bar"><div className="brand"><svg className="brand-mark" viewBox="0 0 48 48" aria-hidden="true">
             <circle cx="24" cy="24" r="17" fill="none" stroke="currentColor" strokeWidth="1.6"/><circle cx="24" cy="24" r="13" fill="none" stroke="currentColor" strokeOpacity=".45"/>
             <path d="M24 2 28 19 46 24 28 28 24 46 19 28 2 24 19 19Z" fill="currentColor"/><path d="M24 2V24H46M24 46V24H2" fill="none" stroke="#5e3d20" strokeWidth="1.3"/><circle cx="24" cy="24" r="3" fill="#eed3a0"/>
-          </svg><span>DnD TCG-fy<small>THE ADVENTURER&apos;S TABLE</small></span></div>{character}{deck}</div>
+          </svg><span>TCGFY<small>THE ADVENTURER&apos;S TABLE</small></span></div>{character}{deck}</div>
           <div className="spacer"/><span className="coin-anchor" aria-hidden="true"/><div className="bar">{actions}</div>
         </header>
         {filter}

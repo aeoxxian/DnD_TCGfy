@@ -131,6 +131,12 @@ export class LibraryStore {
           castOptions: libraryRules?.castOptions ?? existing?.castOptions ?? [{ id: randomUUID(), label: '일반 사용', costs: [] }],
           createdAt: existing?.createdAt ?? now, updatedAt: now,
         });
+        if (existing?.ritual && card.ritual === false) {
+          const overrides = this.db.prepare('SELECT cast_options_json FROM character_cost_overrides WHERE card_id=?').all(card.id);
+          const ritualOptions = card.castOptions.some(option => option.ritual) || overrides.some(row =>
+            cardSchema.shape.castOptions.parse(JSON.parse(String(row.cast_options_json))).some(option => option.ritual));
+          if (ritualOptions) throw new UserInputError('의식 시전용으로 지정된 사용 방식이 남아 있습니다. 카드 사용 규칙에서 해당 지정을 먼저 변경해 주세요.');
+        }
         const { id, name, kind, spellLevel, createdAt, updatedAt, imageAssetId: assetId, ...attributes } = card;
         this.db.prepare(`INSERT INTO card_definitions(id,name,image_asset_id,kind,spell_level,attributes_json,created_at,updated_at)
           VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,image_asset_id=excluded.image_asset_id,

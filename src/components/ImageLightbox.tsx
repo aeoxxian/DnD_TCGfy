@@ -112,6 +112,7 @@ export function ImageLightbox({ card, onClose, label, origin, tilt = false }: { 
   }
   function close() {
     const s = state.current; if (s.closing) return; resetTilt();
+    if (universal) universalSound()?.click('UI/ok_discard');
     const box = frame.current, dialog = ref.current;
     if (!s.animate || !box || !dialog) { onClose(); return; }
     // Repeated close requests (ESC, clicks) during the shrink are ignored.
@@ -165,3 +166,4 @@ export function ImageLightbox({ card, onClose, label, origin, tilt = false }: { 
     </details>}
   </dialog>;
 }
+import { universalSound } from '../universal/Sound';

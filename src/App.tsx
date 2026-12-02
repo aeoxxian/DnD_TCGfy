@@ -18,6 +18,7 @@ import { BackupManager } from './components/BackupManager';
 import { DeckExchangeManager } from './components/DeckExchangeManager';
 import { filterCards } from './shared/library';
 import { ImageLightbox } from './components/ImageLightbox';
+import { universalSound } from './universal/Sound';
 import { CardEditor } from './components/CardEditor';
 import { Filters } from './components/Filters';
 import { Modal } from './components/Modal';
@@ -87,11 +88,15 @@ export function App() {
       if (event.key.toLowerCase() === 'f' && (event.ctrlKey || event.metaKey) && !event.altKey && !editing) { event.preventDefault(); document.getElementById('card-name-search')?.focus(); return; }
       if (event.key !== 'Escape' || editing) return;
       if (settingsOpen) setSettingsOpen(false);
-      else { setSelectedId(undefined); selectedButton.current?.focus(); }
+      else {
+        if (selectedId && bootstrap?.settings.boardStyle === 'universal') universalSound()?.click('UI/ok_discard');
+        setSelectedId(undefined);
+        selectedButton.current?.focus();
+      }
     }
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
-  }, [settingsOpen]);
+  }, [settingsOpen, selectedId, bootstrap?.settings.boardStyle]);
 
   function applyLibrary(library: Library) {
     setSelectedCards([]);
@@ -159,15 +164,20 @@ export function App() {
   const shuffled = handOrder?.scope === orderScope ? handOrder.ids : undefined;
   const visibleCards = useMemo(() => libraryCards && filterState ? orderCards(filterCards(libraryCards, { ...filterState, viewScope }, deckCardIds), shuffled) : [], [libraryCards, filterState, deckCardIds, viewScope, shuffled]);
   const filterCardsSource = useMemo(() => viewScope === 'deck' ? (libraryCards ?? []).filter(card => deckCardIds?.includes(card.id)) : libraryCards ?? [], [libraryCards, viewScope, deckCardIds]);
-  const selectCard = useCallback((id: string, button: HTMLButtonElement) => { selectedButton.current = button; setSelectedId(id); }, []);
+  const selectCard = useCallback((id: string, button: HTMLButtonElement) => {
+    if (button.closest('.p6-app')) universalSound()?.click('UI/ok_select');
+    selectedButton.current = button;
+    setSelectedId(id);
+  }, []);
   const previewCard = useCallback((id: string, button: HTMLButtonElement) => {
+    if (button.closest('.p6-app')) universalSound()?.click('UI/r4_zoom_plus6');
     selectedButton.current = button;
     previewOrigin.current = button.classList.contains('card') ? button : button.querySelector('.card-face');
     setSelectedId(id); setPanel('preview');
   }, []);
   const checkCard = useCallback((id: string, checked: boolean) => setSelectedCards(current => checked ? [...new Set([...current, id])] : current.filter(value => value !== id)), []);
   const selected = bootstrap?.cards.find(card => card.id === selectedId);
-  const resourceController = useResources(activeProfile?.id);
+  const resourceController = useResources(activeProfile?.id, bootstrap?.settings.boardStyle === 'universal');
   const selectedFace = selected ? effectiveCard(selected, resourceController.snapshot) : undefined;
   const usability = useMemo(() => new Map((bootstrap?.cards ?? []).map(card => [card.id, cardUsability(card, resourceController.snapshot)])), [bootstrap?.cards, resourceController.snapshot]);
   const resourceNotes = useMemo(() => new Map([...usability].map(([id, state]) => [id, USABILITY_NOTES[state]])), [usability]);
@@ -182,9 +192,9 @@ export function App() {
       const action={type:'restore' as const,cardIds:ids};const preview=await window.desktop.previewTrash(action);if(!preview.ok){setError(preview.error);return;}const result=await window.desktop.changeTrash({requestId:crypto.randomUUID(),action,quote:preview.value.quote,confirmed:true});if(result.ok)await trashChanged(result.value);else setError(result.error);
     }catch{setError('복원 결과를 확인하지 못했습니다. 휴지통을 확인해 주세요.');}finally{trashUndoPending.current=false;setBusy(false);}
   }
-  if (!bootstrap) return <main className="startup" aria-busy={loading}><div className="brand-mark">◇</div><h1>DnD TCG-fy</h1>{loading ? <p>로컬 카드 보드를 여는 중…</p> : <><p role="alert">{error}</p><button onClick={() => void load()}>다시 시도</button></>}</main>;
+  if (!bootstrap) return <main className="startup" aria-busy={loading}><div className="brand-mark">◇</div><h1>TCGFY</h1>{loading ? <p>로컬 카드 보드를 여는 중…</p> : <><p role="alert">{error}</p><button onClick={() => void load()}>다시 시도</button></>}</main>;
   const { settings, cards, tags, libraryState } = bootstrap;
-  const closeSelection = () => { setSelectedId(undefined); if (selectedButton.current?.isConnected) selectedButton.current.focus(); };
+  const closeSelection = () => { if (universal) universalSound()?.click('UI/ok_discard'); setSelectedId(undefined); if (selectedButton.current?.isConnected) selectedButton.current.focus(); };
   const openNew = () => { setImported([]); setPanel('new'); };
   const registrationLabel = activeProfile && activeDeck ? `${activeProfile.name} · ${activeDeck.name}에 등록` : '라이브러리에만 등록(활성 덱 없음)';
   const scopeLabel = viewScope === 'deck' ? `활성 덱 ‘${activeDeck?.name ?? '덱'}’` : '전체 라이브러리';
@@ -236,21 +246,21 @@ export function App() {
   const detail = <SelectedCardPanel universal={universal} card={selected} tags={tags} controller={resourceController} onClose={closeSelection} closeRef={closeButton}/>;
   const gallery = visibleCards.length ? <CardGallery universal={universal} cards={visibleCards} snapshot={resourceController.snapshot} mode={settings.viewMode} inertia={inertiaOn} selectedId={selectedId} selectedIds={selectedCards} selectionMode={selectionMode} notes={resourceNotes} usability={usability} backSrc={resourceController.snapshot ? deckBack : undefined} onSelect={selectCard} onCheck={checkCard} onPreview={previewCard}/> : <div className="empty-library"><span aria-hidden="true">◇</span><h3>{!cards.length ? '첫 손패를 만들어 보세요' : viewScope === 'deck' && !deckCount ? '이 덱에 아직 카드가 없어요' : '조건에 맞는 카드가 없어요'}</h3><p>{!cards.length ? '카드 이미지를 여기에 놓거나 카드 등록을 누르세요.' : viewScope === 'deck' && !deckCount ? '카드 등록으로 새 카드를 넣거나, 상단 캐릭터 선택에서 ‘전체 라이브러리’를 고른 뒤 카드를 선택하고 관리 → 덱에 넣기를 누르세요.' : '필터를 바꾸거나 상단에서 ‘전체 라이브러리’를 골라 살펴보세요.'}</p>{!cards.length && <button onClick={()=>setPanel('management')}>관리 메뉴 열기</button>}</div>;
   const handToolbar = <div className="hand-header"><div className="deck-label"><strong>{viewScope === 'deck' ? activeDeck?.name ?? '덱' : '전체 라이브러리'}</strong><span aria-label="표시 카드 수">{visibleCards.length} / {filterCardsSource.length}장</span></div><span className="hand-title" aria-hidden="true">HAND</span><div className="board-toolbar"><div className="toolbar-switches"><div className="view-switch" role="group" aria-label="카드 보기 방식"><button aria-pressed={settings.viewMode === 'hand'} disabled={saving} onClick={() => void updateSettings({ viewMode: 'hand' })}>손패</button><button aria-pressed={settings.viewMode === 'grid'} disabled={saving} onClick={() => void updateSettings({ viewMode: 'grid' })}>격자</button></div></div></div></div>;
-  const resource = (universal || !settings.resourcePanelCollapsed) && <ResourcePanel universal={universal} key={activeProfile?.id} controller={resourceController} display={settings.resourceViews?.[activeProfile?.id ?? '']} displayBusy={saving} onDisplayChange={display => { if (activeProfile) void updateSettings({ resourceViews: { ...settings.resourceViews, [activeProfile.id]: display } }); }} slotColors={settings.slotColors?.[activeProfile?.id ?? '']} history={settings.historyViews?.[activeProfile?.id ?? '']} onHistoryChange={view => { if (!activeProfile) return; const kept = Object.fromEntries(Object.entries(settings.historyViews ?? {}).filter(([id]) => id !== activeProfile.id && bootstrap.profiles.some(profile => profile.id === id))); void updateSettings({ historyViews: view ? { ...kept, [activeProfile.id]: view } : kept }); }}/>;
+  const resource = (universal || !settings.resourcePanelCollapsed) && <ResourcePanel universal={universal} reducedMotion={settings.reducedMotion} key={activeProfile?.id} controller={resourceController} display={settings.resourceViews?.[activeProfile?.id ?? '']} displayBusy={saving} onDisplayChange={display => { if (activeProfile) void updateSettings({ resourceViews: { ...settings.resourceViews, [activeProfile.id]: display } }); }} slotColors={settings.slotColors?.[activeProfile?.id ?? '']} history={settings.historyViews?.[activeProfile?.id ?? '']} onHistoryChange={view => { if (!activeProfile) return; const kept = Object.fromEntries(Object.entries(settings.historyViews ?? {}).filter(([id]) => id !== activeProfile.id && bootstrap.profiles.some(profile => profile.id === id))); void updateSettings({ historyViews: view ? { ...kept, [activeProfile.id]: view } : kept }); }}/>;
   const collapseResource = <button className="collapse-button" aria-label={settings.resourcePanelCollapsed ? '자원 패널 펼치기' : '자원 패널 접기'}
     disabled={saving} onClick={() => void updateSettings({ resourcePanelCollapsed: !settings.resourcePanelCollapsed })}>{settings.resourcePanelCollapsed ? '›' : '‹'}</button>;
   const piles = <><UsedPile universal={universal} events={usedEvents} cards={cards} disabled={!activeProfile || !resourceController.snapshot} onOpen={()=>setUsedOpen(true)} onClear={activeProfile && resourceController.snapshot ? clearUsed : undefined} onRestore={usedUndo && usedUndo.characterId === activeProfile?.id && usedUndo.eventCount === (resourceController.snapshot?.events.length ?? 0) ? restoreUsed : undefined}/>
-              <DeckPile universal={universal} src={deckBack} deckName={activeDeck?.name ?? '전체 라이브러리'} count={deckCount} shuffled={!!shuffled} onShuffle={shuffleHand} onUnshuffle={()=>{ setHandOrder(undefined); setStatus('손패를 등록 순서로 되돌렸습니다'); }}/></>;
+              <DeckPile universal={universal} src={deckBack} deckName={activeDeck?.name ?? '전체 라이브러리'} count={deckCount} shuffled={!!shuffled} scope={orderScope} reducedMotion={settings.reducedMotion} onShuffle={shuffleHand} onUnshuffle={()=>{ setHandOrder(undefined); setStatus('손패를 등록 순서로 되돌렸습니다'); }}/></>;
   const statusContent = <>{lastTrashed.length>0&&<button disabled={busy} onClick={()=>void undoTrash()}>휴지통 이동 실행 취소 · {lastTrashed.length}장</button>}<span role="status" aria-live="polite">{saving ? '설정 저장 중…' : status || '로컬 카드 보드 준비됨'}</span><span className="navigation-hint" title="방향키 이동 · Enter/Space 선택 · Ctrl+F 검색">← → 이동 · Enter 선택 · Ctrl+F 검색</span><span>v{bootstrap.appVersion}</span></>;
   const alerts = <>{error && <p className="error-banner" role="alert">{error}</p>}{bootstrap.warnings.map((warning, i) => <p className="error-banner" role="alert" key={i}>{warning}</p>)}</>;
-  const enlarge = () => { previewOrigin.current = document.querySelector(universal ? '.inplay .preview-button' : '.in-play-slot .card-face'); setPanel('preview'); };
+  const enlarge = () => { if (universal) universalSound()?.click('UI/r4_zoom_plus6'); previewOrigin.current = document.querySelector(universal ? '.inplay .preview-button' : '.in-play-slot .card-face'); setPanel('preview'); };
   const appearanceClasses = `app p4-a p4-b playmat ${settings.reducedMotion ? 'reduced-motion' : ''} ${settings.resourcePanelCollapsed ? 'resources-collapsed' : ''} ${settings.effects?.systemCursor ? '' : 'custom-cursor'}`;
   return <UniversalUIContext.Provider value={{ enabled: universal, focusFallback: managementTrigger }}>
     {universal && <UniversalBoard reducedMotion={settings.reducedMotion} bulkMode={selectionMode} bulk={batchTools}
       character={<div className="choice profile"><span className="avatar" aria-hidden="true">{activeProfile?.name.slice(0, 1) ?? '◇'}</span><span aria-hidden="true"><span className="choice-value">{activeProfile?.name ?? '전체 라이브러리'}</span><small>{classLine}</small></span><i aria-hidden="true"/>{characterSelect}</div>}
       deck={activeProfile && <div className="choice"><small aria-hidden="true">DECK</small><span className="choice-value" aria-hidden="true">{activeDeck?.name}</span><i aria-hidden="true"/>{deckSelect}</div>}
       actions={actions} filter={filters}
-      inPlay={<UniversalZone kind="inplay">{selectedFace && <button type="button" className="card preview-button" aria-label={`${selectedFace.name} 미리보기 확대`} onClick={enlarge}>
+      inPlay={<UniversalZone kind="inplay">{selectedFace && <button type="button" className="card preview-button" data-uss-owner="action" aria-label={`${selectedFace.name} 미리보기 확대`} onClick={enlarge}>
         <CardFace card={selectedFace} original universal/></button>}</UniversalZone>}
       detail={detail} hand={<UniversalZone kind="hand">{handToolbar}{gallery}</UniversalZone>}
       resources={<aside className="p6-resource-panel" aria-label="자원 패널">{resource}</aside>}
@@ -260,7 +270,7 @@ export function App() {
       {!universal && <>
         <header className="topbar">
           <div className="board-header-left">
-            <div className="brand"><span className="brand-logo" aria-hidden="true"/><div><h1>DnD <span>TCG-fy</span></h1><p className="brand-tagline">THE ADVENTURER&apos;S TABLE</p></div></div>
+            <div className="brand"><span className="brand-logo" aria-hidden="true"/><div><h1><span>TCGFY</span></h1><p className="brand-tagline">THE ADVENTURER&apos;S TABLE</p></div></div>
             <div className="profile-summary nameplate"><span className="portrait" aria-hidden="true">{activeProfile?.name.slice(0, 1) ?? '◇'}</span>
               <div className="nameplate-character"><label><span className="sr-only">활성 캐릭터</span>{characterSelect}</label>{classLine && <span className="class-ribbon">{classLine}</span>}</div>
               {activeProfile && <label className="nameplate-deck"><span className="nameplate-kicker" aria-hidden="true">DECK</span>{deckSelect}</label>}

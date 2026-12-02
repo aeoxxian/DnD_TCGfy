@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { shuffleUniversalPile, UniversalCount, UsedPileHalo } from '../universal/PileEffects';
+import { universalSound } from '../universal/Sound';
 import backDragon from '../assets/playmat/back-dragon.png';
 import backCrest from '../assets/playmat/back-crest.svg';
 import backStars from '../assets/playmat/back-stars.png';
@@ -144,9 +145,9 @@ export function CardBackDialog({ appearance, deck, busy, onSave, onClose, univer
   </Modal>;
 }
 
-function Pile({ kind, name, buttonLabel, hint, actionLabel, actionName, onAction, onClick, inactive = false, children, universal }: {
+function Pile({ kind, name, buttonLabel, hint, actionLabel, actionName, onAction, onRightClick, onClick, onShuffleStart, inactive = false, children, universal }: {
   kind: 'used' | 'deck'; name: string; buttonLabel: string; hint: string; actionLabel: string; actionName?: string;
-  onAction?: () => void; onClick: () => void; inactive?: boolean; children: ReactNode; universal?: boolean;
+  onAction?: () => void; onRightClick?: () => void; onClick: () => void; onShuffleStart?: () => void; inactive?: boolean; children: ReactNode; universal?: boolean;
 }) {
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -156,6 +157,7 @@ function Pile({ kind, name, buttonLabel, hint, actionLabel, actionName, onAction
     if (!button.current || !menu.current || inactive) return;
     button.current.focus();
     menu.current.showPopover();
+    if (universal) universalSound()?.click('UI/old_click');
     const target = onAction ? action.current : menu.current;
     target?.focus();
   }
@@ -165,15 +167,18 @@ function Pile({ kind, name, buttonLabel, hint, actionLabel, actionName, onAction
   }
   return <section className={`${universal ? 'pile' : 'mat-zone'} ${kind}-pile`} aria-label={name}>
     <span className={universal ? 'label' : 'zone-label'} aria-hidden="true">{kind.toUpperCase()}</span>
-    <button ref={button} type="button" className="pile-button" aria-label={buttonLabel} aria-description={hint} title={universal ? hint : undefined}
+    <button ref={button} type="button" className="pile-button" data-uss-owner="action" aria-label={buttonLabel} aria-description={hint} title={universal ? hint : undefined}
       aria-haspopup={kind === 'used' ? 'dialog' : undefined} aria-disabled={inactive || undefined} aria-keyshortcuts="Shift+F10 ContextMenu"
       onClick={event => {
         if (inactive) return;
         const pile = event.currentTarget.parentElement;
-        if (universal && kind === 'deck' && pile) shuffleUniversalPile(pile, onClick);
-        else onClick();
+        if (universal && kind === 'deck' && pile) shuffleUniversalPile(pile, onClick, onShuffleStart);
+        else {
+          if (universal) universalSound()?.click('UI/ok_select');
+          onClick();
+        }
       }}
-      onContextMenu={event => { event.preventDefault(); openMenu(); }}
+      onContextMenu={event => { event.preventDefault(); if (onRightClick) { if (!inactive) onRightClick(); } else openMenu(); }}
       onKeyDown={event => {
         if (universal && kind === 'deck' && ['Enter', ' '].includes(event.key) && (event.repeat || event.currentTarget.parentElement?.dataset.shuffling === 'true')) {
           event.preventDefault();
@@ -188,24 +193,28 @@ function Pile({ kind, name, buttonLabel, hint, actionLabel, actionName, onAction
     <span className="pile-tooltip" aria-hidden="true"><strong>{name}</strong><span>{hint}</span></span>
     <div ref={menu} popover="auto" className="pile-menu" role="group" aria-label={menuLabel} tabIndex={-1}
       onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeMenu(); } }}>
-      <button ref={action} type="button" disabled={!onAction} aria-label={actionName} onClick={() => { closeMenu(); onAction?.(); }}>{actionLabel}</button>
+      <button ref={action} type="button" data-uss-owner="action" data-uss-hover-silent disabled={!onAction} aria-label={actionName} onClick={() => { closeMenu(); onAction?.(); }}>{actionLabel}</button>
     </div>
   </section>;
 }
 
-export function DeckPile({ src, deckName, count, shuffled, onShuffle, onUnshuffle, universal=false }: { src: string; deckName: string; count: number; shuffled: boolean; onShuffle: () => void; onUnshuffle: () => void; universal?: boolean }) {
+export function DeckPile({ src, deckName, count, shuffled, scope, reducedMotion, onShuffle, onUnshuffle, universal=false }: {
+  src: string; deckName: string; count: number; shuffled: boolean; scope?: string; reducedMotion?: boolean;
+  onShuffle: () => void; onUnshuffle: () => void; universal?: boolean;
+}) {
   const [spin, setSpin] = useState(0);
   const order = shuffled ? '섞인 순서' : '등록 순서';
   return <Pile kind="deck" universal={universal} name={`덱 · ${deckName}`} buttonLabel={`${deckName} ${count}장 · 눌러서 손패 순서 섞기`}
     hint={`${order} · 클릭으로 섞기 · 우클릭 또는 Shift+F10으로 원래 순서`}
-    actionLabel="원래 순서" onAction={shuffled ? onUnshuffle : undefined}
+    actionLabel="원래 순서" onAction={shuffled ? () => { if (universal) universalSound()?.deck(); onUnshuffle(); } : undefined}
+    onShuffleStart={() => { setSpin(value => value + 1); universalSound()?.deck(); }}
     onClick={() => { if (!universal && count > 1) setSpin(value => value + 1); onShuffle(); }}>
     {universal ? <>
       {Array.from({length:Math.min(count,4)}, (_, layer) => layer).sort((a,b) => a === 0 ? -1 : b === 0 ? 1 : b-a).map(layer =>
         <span key={layer} className={`card back ${layer ? 'deck-layer' : 'deck-front'}`} data-layer={layer} aria-hidden="true"
           style={{'--layer':layer, backgroundImage:`url("${src}")`} as CSSProperties}/>)}
       {!count && <span className="pile-empty" aria-hidden="true"/>}
-      <span className="p54-card-glow" aria-hidden="true"/><UniversalCount value={count}/>
+      <span className="p54-card-glow" aria-hidden="true"/><UniversalCount value={count} shuffle={spin} scope={scope} reducedMotion={reducedMotion}/>
     </> : <span className={`pile ${spin ? `is-shuffling-${spin % 2}` : ''}`} aria-hidden="true">
       {count ? Array.from({length:3},(_,layer)=><img key={layer} src={src} alt="" draggable={false}/>) : <span className="pile-empty"/>}
       <span className="pile-count" data-zero={count===0}>{count}</span>
@@ -216,10 +225,14 @@ export function DeckPile({ src, deckName, count, shuffled, onShuffle, onUnshuffl
 export function UsedPile({ events, cards, disabled, onOpen, onClear, onRestore, universal }: { events: ResourceEvent[]; cards: CardDefinition[]; disabled: boolean; onOpen: () => void; onClear?: () => void; onRestore?: () => void; universal?: boolean }) {
   const used = events.filter(event => event.type === 'card_used');
   const top = used.slice(0, 2).map(event => cards.find(card => card.id === event.cardId)).filter((card): card is CardDefinition => !!card).reverse();
+  const displayAction = onRestore ?? (used.length ? onClear : undefined);
   return <Pile kind="used" universal={universal} name="최근 사용" buttonLabel={`사용한 카드 더미 · 최근 ${used.length}건 · 전체 카드 사용 기록 열기`}
-    hint={disabled ? '캐릭터를 선택하면 사용 기록을 볼 수 있습니다.' : '클릭으로 전체 기록 보기 · 우클릭 또는 Shift+F10으로 표시 관리'}
+    hint={disabled ? '캐릭터를 선택하면 사용 기록을 볼 수 있습니다.' : universal
+      ? '클릭으로 전체 기록 보기 · 우클릭으로 더미 비우기 · Shift+F10으로 표시 관리'
+      : '클릭으로 전체 기록 보기 · 우클릭 또는 Shift+F10으로 표시 관리'}
+    onRightClick={universal ? () => { if(used.length && onClear) { universalSound()?.click('UI/old_used'); onClear(); } } : undefined}
     inactive={disabled} actionLabel={onRestore ? '되돌리기' : '비우기'} actionName={onRestore ? undefined : '최근 사용 더미 비우기'}
-    onAction={onRestore ?? (used.length ? onClear : undefined)} onClick={onOpen}>
+    onAction={displayAction ? () => { if (universal) universalSound()?.click('UI/old_used'); displayAction(); } : undefined} onClick={onOpen}>
     {universal ? <>
       {[...top].reverse().map((card,index) => <div className={`card used-${index ? 'under' : 'front'}`} key={index} aria-hidden="true">
         <CardFace card={card} universal short/></div>)}

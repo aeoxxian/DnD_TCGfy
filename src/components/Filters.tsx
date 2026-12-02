@@ -20,6 +20,7 @@ export function filterSummary(state: LibraryState, tags: Tag[]): string {
   group('태그', state.tagIds.map(id => tags.find(tag => tag.id === id)?.name ?? id));
   if (state.concentration) parts.push('집중');
   if (state.ritual) parts.push('의식');
+  if (state.upcastEffect) parts.push('상위 슬롯 효과 강화');
   if (state.query) parts.push(`이름 “${state.query}”`);
   return parts.join(' · 그리고 · ');
 }
@@ -29,8 +30,8 @@ function Chips<T extends string>({ title, choices, selected, onChange, counts }:
 }
 
 export const Filters = memo(function Filters({ state, tags, onChange, cards = [], universal }: { state: LibraryState; tags: Tag[]; onChange: (patch: Partial<LibraryState>) => void; cards?: CardDefinition[]; universal?: boolean }) {
-  const extraCount = state.actions.length + state.kinds.length + state.ranges.length + state.tagIds.length + Number(!!state.concentration) + Number(!!state.ritual);
-  const activeCount = extraCount + state.roles.length + (state.query ? 1 : 0);
+  const extraCount = state.actions.length + state.kinds.length + state.ranges.length + state.tagIds.length + Number(!!state.concentration) + Number(!!state.ritual) + Number(!!state.upcastEffect) + (universal ? state.roles.filter(role=>role==='revive'||role==='other').length : 0);
+  const activeCount = !!(extraCount || state.roles.length || state.query);
   const summary = filterSummary(state, tags);
   const quickAction = state.actions.length === 1 ? state.actions[0] : undefined;
   const search = <input id="card-name-search" aria-keyshortcuts="Control+f Meta+f" type="search" placeholder="카드 이름 검색" value={state.query} maxLength={200} onChange={event => onChange({ query: event.target.value })} />;
@@ -42,9 +43,11 @@ export const Filters = memo(function Filters({ state, tags, onChange, cards = []
           <p className="filter-summary" aria-live="polite">{summary ? `적용 중: ${summary}` : '적용 중인 조건이 없습니다.'}</p>
         </div>
         <Chips title="행동 경제 필터" choices={ACTION_NAMES} selected={state.actions} onChange={actions => onChange({ actions })} />
-        <fieldset className="filter-group"><legend>주문 속성 필터</legend><div className="chips">
+        {universal && <Chips title="역할 필터" choices={ROLE_NAMES} selected={state.roles} onChange={roles=>onChange({roles})}/>}
+        <fieldset className="filter-group"><legend>{universal ? '특수 사용 속성 필터' : '주문 속성 필터'}</legend><div className="chips">
           <button type="button" aria-pressed={!!state.concentration} onClick={() => onChange({ concentration: !state.concentration || undefined })}>집중</button>
           <button type="button" aria-pressed={!!state.ritual} onClick={() => onChange({ ritual: !state.ritual || undefined })}>의식</button>
+          {universal && <button type="button" aria-pressed={!!state.upcastEffect} onClick={()=>onChange({upcastEffect:!state.upcastEffect||undefined})}>상위 슬롯 효과 강화</button>}
         </div></fieldset>
         <Chips title="카드 유형 필터" choices={KIND_NAMES} selected={state.kinds} onChange={kinds => onChange({ kinds })} counts={Object.fromEntries(Object.keys(KIND_NAMES).map(kind => [kind, cards.filter(card => card.kind === kind).length]))} />
         <p className="filter-help">유형별 수는 현재 라이브러리/덱 기준입니다. 역할 ‘공격’과 유형 ‘공격’은 별도로 지정합니다.</p>
@@ -53,16 +56,17 @@ export const Filters = memo(function Filters({ state, tags, onChange, cards = []
         <p className="filter-help">같은 분류는 하나라도, 서로 다른 분류는 모두 일치해야 합니다. 빠른 선택을 누르면 행동 경제 조건이 그 항목 하나로 바뀝니다.</p>
       </div>;
   const reset = <button type="button" className="filter-reset" disabled={!activeCount} onClick={() => onChange({ query: '', roles: [], actions: [], kinds: [], ranges: [], tagIds: [],
-      ...(state.concentration ? { concentration: undefined } : {}), ...(state.ritual ? { ritual: undefined } : {}) })}>필터 초기화</button>;
+      ...(state.concentration ? { concentration: undefined } : {}), ...(state.ritual ? { ritual: undefined } : {}), ...(state.upcastEffect ? { upcastEffect: undefined } : {}) })}>필터 초기화</button>;
   if (universal) return <nav className="filter" aria-label="카드 검색 및 필터">
     <label className="search-wrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>{search}</label>
     <button type="button" className={!state.roles.length ? "active" : undefined} aria-pressed={!state.roles.length} onClick={() => onChange({ roles: [] })}>전체</button>
-    {Object.entries(ROLE_NAMES).map(([key, name]) => {
+    {Object.entries(ROLE_NAMES).filter(([key])=>key!=='revive'&&key!=='other').map(([key, name]) => {
       const role = key as keyof typeof ROLE_NAMES;
       return <button type="button" key={key} className={state.roles.includes(role) ? "active" : undefined} aria-pressed={state.roles.includes(role)} onClick={() => onChange({roles:toggleValue(state.roles, role)})}>{name}</button>;
     })}
-    {QUICK_ACTIONS.map(action => <button type="button" key={action} className={quickAction===action ? "active" : undefined} aria-pressed={quickAction===action} onClick={() => onChange({actions:quickAction===action ? [] : [action]})}>{ACTION_NAMES[action]}</button>)}
-    {extraToggle}{extraPanel}{activeCount > 0 && reset}
+    {QUICK_ACTIONS.map(action => <button type="button" key={action} className={`quick-action${action==='action'?' quick-action-start':''}${quickAction===action?' active':''}`} aria-pressed={quickAction===action} onClick={() => onChange({actions:quickAction===action ? [] : [action]})}>{ACTION_NAMES[action]}</button>)}
+    <button type="button" className={state.concentration ? 'active' : undefined} aria-pressed={!!state.concentration} onClick={()=>onChange({concentration:!state.concentration||undefined})}>집중</button>
+    {extraToggle}{extraPanel}{activeCount && reset}
   </nav>;
   return <section className="filters" aria-label="카드 검색 및 필터">
     <div className="search-row"><label className="search-field"><span className="sr-only">카드 이름 검색</span>{search}</label></div>

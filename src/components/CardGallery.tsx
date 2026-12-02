@@ -18,7 +18,7 @@ const CardTile = memo(function CardTile({ card, selected, checked, selectionMode
   const overlay = blocked && backSrc ? <img className="card-unusable-back" src={backSrc} alt="" aria-hidden="true" draggable={false}/> : undefined;
   return <div className={`card-item ${selected ? 'is-selected' : ''} ${blocked ? 'is-unusable' : ''}`} data-usability={usability}>
     {selectionMode && <label className="card-batch-check" style={universal ? {positionAnchor:cardAnchor} : undefined} onPointerDown={event => event.stopPropagation()}><input type="checkbox" aria-label={`${card.name} 일괄 선택`} checked={checked} onChange={event => onCheck(card.id, event.target.checked)}/><span>선택</span></label>}
-    <button className={`card-button ${universal ? 'card' : ''} ${selected ? 'selected' : ''}`} tabIndex={-1} aria-label={`${card.name} 카드 선택`} aria-pressed={selected} aria-description={blocked ? `사용 불가 · ${USABILITY_NOTES[usability]}` : undefined}
+    <button className={`card-button ${universal ? 'card' : ''} ${selected ? 'selected' : ''}`} data-uss-owner="action" tabIndex={-1} aria-label={`${card.name} 카드 선택`} aria-pressed={selected} aria-description={blocked ? `사용 불가 · ${USABILITY_NOTES[usability]}` : undefined}
       style={universal ? {anchorName:cardAnchor} : undefined}
       onClick={event => {
         // Click selects; clicking the selected card again (mouse, Enter or Space) opens the enlargement — the image, or the

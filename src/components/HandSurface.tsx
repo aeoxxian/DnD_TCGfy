@@ -61,6 +61,7 @@ export function HandSurface({ mode, inertia = false, resetKey, children, univers
     if (!universal || mode !== 'hand' || typeof ResizeObserver === 'undefined') return;
     const element = ref.current!;
     const updateEdges = () => {
+      element.toggleAttribute('data-no-horizontal-overflow', element.scrollWidth - element.clientWidth <= 1);
       element.toggleAttribute('data-fade-start', element.scrollLeft > 1);
       element.toggleAttribute('data-fade-end', element.scrollWidth - element.clientWidth - element.scrollLeft > 1);
     };
@@ -78,6 +79,7 @@ export function HandSurface({ mode, inertia = false, resetKey, children, univers
     return () => {
       observer.disconnect();
       element.removeEventListener('scroll', updateEdges);
+      element.removeAttribute('data-no-horizontal-overflow');
       element.removeAttribute('data-fade-start');
       element.removeAttribute('data-fade-end');
       element.style.removeProperty('--hand-scrollbar-height');

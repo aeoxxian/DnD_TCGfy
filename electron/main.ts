@@ -92,7 +92,7 @@ else {
     safeHandler(IPC.exportDeck, async input => {
       const { deckId, format = 'json' } = deckSelectionSchema.parse(input);
       const label = format === 'zip' ? '이미지 포함 덱 ZIP' : '덱 JSON';
-      const choice = await dialog.showSaveDialog(mainWindow!, { title: `${label} 내보내기`, defaultPath: join(app.getPath('documents'), `DnD-TCG-fy-deck-${stamp()}.${format}`), filters: [{ name: label, extensions: [format] }] });
+      const choice = await dialog.showSaveDialog(mainWindow!, { title: `${label} 내보내기`, defaultPath: join(app.getPath('documents'), `TCGFY-deck-${stamp()}.${format}`), filters: [{ name: label, extensions: [format] }] });
       if (choice.canceled || !choice.filePath) return { canceled: true };
       return exchange.export(deckId, choice.filePath.toLowerCase().endsWith(`.${format}`) ? choice.filePath : `${choice.filePath}.${format}`, format);
     });
@@ -106,13 +106,13 @@ else {
     safeHandler(IPC.getBackupStatus, input => { z.undefined().parse(input); return backup.status(); });
     safeHandler(IPC.exportBackup, async input => {
       z.undefined().parse(input);
-      const choice = await dialog.showSaveDialog(mainWindow!, { title: '백업 내보내기', defaultPath: join(app.getPath('documents'), `DnD-TCG-fy-backup-${stamp()}.zip`), filters: [{ name: 'DnD TCG-fy 백업', extensions: ['zip'] }] });
+      const choice = await dialog.showSaveDialog(mainWindow!, { title: '백업 내보내기', defaultPath: join(app.getPath('documents'), `TCGFY-backup-${stamp()}.zip`), filters: [{ name: 'TCGFY 백업', extensions: ['zip'] }] });
       if (choice.canceled || !choice.filePath) return { canceled: true };
       return backup.exportTo(choice.filePath.toLowerCase().endsWith('.zip') ? choice.filePath : `${choice.filePath}.zip`);
     });
     safeHandler(IPC.inspectBackup, async input => {
       z.undefined().parse(input);
-      const choice = await dialog.showOpenDialog(mainWindow!, { title: '백업에서 복원', properties: ['openFile'], filters: [{ name: 'DnD TCG-fy 백업', extensions: ['zip'] }] });
+      const choice = await dialog.showOpenDialog(mainWindow!, { title: '백업에서 복원', properties: ['openFile'], filters: [{ name: 'TCGFY 백업', extensions: ['zip'] }] });
       if (choice.canceled || !choice.filePaths[0]) return { canceled: true };
       return backup.inspect(choice.filePaths[0]);
     });
@@ -165,7 +165,7 @@ else {
     safeHandler(IPC.previewResource, input => resources.preview(input));
     safeHandler(IPC.changeResource, input => resources.change(input));
     mainWindow = new BrowserWindow({
-      title: 'DnD TCG-fy', width: 1440, height: 900, minWidth: 860, minHeight: 440, backgroundColor: '#14161b',
+      title: 'TCGFY', width: 1440, height: 900, minWidth: 860, minHeight: 440, backgroundColor: '#14161b',
       show: false, autoHideMenuBar: true,
       webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, webviewTag: false, spellcheck: false },
     });
@@ -183,7 +183,7 @@ else {
     }
   }).catch(error => {
     console.error('Startup failed:', error);
-    dialog.showErrorBox('DnD TCG-fy · 시작 오류', `${error instanceof Error ? error.message : '앱을 열 수 없습니다.'}\n기존 데이터는 초기화하지 않았습니다.`);
+    dialog.showErrorBox('TCGFY · 시작 오류', `${error instanceof Error ? error.message : '앱을 열 수 없습니다.'}\n기존 데이터는 초기화하지 않았습니다.`);
     app.quit();
   });
 }

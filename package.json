@@ -1,10 +1,10 @@
 {
   "name": "dnd-tcg-fy",
-  "productName": "DnD TCG-fy",
-  "version": "1.5.0",
+  "productName": "TCGFY",
+  "version": "1.5.1",
   "private": true,
   "description": "오프라인 TCG 스타일 D&D 카드 보드",
-  "author": "DnD TCG-fy",
+  "author": "TCGFY",
   "license": "UNLICENSED",
   "type": "module",
   "main": "dist-electron/main.cjs",
@@ -56,7 +56,7 @@
   },
   "build": {
     "appId": "local.dndtcgfy.desktop",
-    "productName": "DnD TCG-fy",
+    "productName": "TCGFY",
     "directories": {
       "output": "release"
     },
@@ -83,7 +83,7 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "deleteAppDataOnUninstall": false,
-      "artifactName": "DnD-TCG-fy-Setup-${version}-${arch}.${ext}"
+      "artifactName": "TCGFY-Setup-${version}-${arch}.${ext}"
     },
     "asarUnpack": [
       "node_modules/sharp/**/*",

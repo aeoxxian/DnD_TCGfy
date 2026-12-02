@@ -1,86 +1,24 @@
-import hover from '../assets/universal-board/audio/hover.wav?inline';
-import click from '../assets/universal-board/audio/click.wav?inline';
-import hand from '../assets/universal-board/audio/hand.wav?inline';
-import used from '../assets/universal-board/audio/used.wav?inline';
-import deck from '../assets/universal-board/audio/deck.wav?inline';
-import book from '../assets/universal-board/audio/book.wav?inline';
-import die from '../assets/universal-board/audio/die.wav?inline';
-import quill from '../assets/universal-board/audio/quill.wav?inline';
-import coins from '../assets/universal-board/audio/coins.wav?inline';
-import letter from '../assets/universal-board/audio/letter.wav?inline';
 import propMasks from './prop-masks.json';
 import { alignPileHalo, alignUsedHalo } from './PileEffects';
 
-const sounds = { hover, click, hand, used, deck, book, die, quill, coins, letter };
-const gainBySound = { hover:.039905, click:.28, hand:.1345096990329862, used:.14058533129758727,
-  deck:.17666805645445413, book:1, die:1, quill:1, coins:1, letter:1 };
-const propNames = ['die', 'letter', 'quill', 'book', 'coins'] as const;
-type Sound = keyof typeof sounds;
-type Prop = (typeof propNames)[number];
-const controls = '.top .bar > .btn, .filter > button, .recovery .rec button, .shared-piles > .pile, .universal-select, .ledger .resource-expanded button, :is(.universal-ui,.theme-menu,.extra-filters-panel,.pile-menu) :is(button,select,input[type=checkbox],input[type=radio])';
+import { mountUniversalSound } from './Sound';
 
-function attachAudio() {
-  let context: AudioContext | undefined;
-  let voice: { kind: Prop; source: AudioBufferSourceNode; gain: GainNode } | undefined;
-  const lastProp = new Map<Prop, number>();
-  const buffers = new Map<Sound, AudioBuffer>();
-  const pending = new Map<Sound, Promise<AudioBuffer | undefined>>();
-  let closed = false;
-  const load = (kind: Sound, audio: AudioContext) => {
-    let existing = pending.get(kind);
-    if (!existing) {
-      // Packaged WAVs are bundled into renderer code. They need no network request or CSP change.
-      const bytes = Uint8Array.from(atob(sounds[kind].split(',')[1]), value => value.charCodeAt(0));
-      existing = audio.decodeAudioData(bytes.buffer).then(buffer => { buffers.set(kind, buffer); return buffer; })
-        .catch(() => undefined);
-      pending.set(kind, existing);
-    }
-    return existing;
-  };
-  async function unlock() {
-    try {
-      if (!context) {
-        context = new AudioContext({sampleRate:48000});
-        for (const kind of Object.keys(sounds) as Sound[]) void load(kind, context);
-      }
-      if (context.state === 'suspended') await context.resume();
-      return context;
-    } catch { return undefined; }
-  }
-  function stopProp() {
-    if (!voice || !context) return false;
-    const { source, gain } = voice;
-    voice = undefined;
-    const now = context.currentTime;
-    gain.gain.cancelScheduledValues(now);
-    gain.gain.setValueAtTime(1, now);
-    gain.gain.linearRampToValueAtTime(0, now + .012);
-    source.stop(now + .012);
-    return true;
-  }
-  function play(kind: Sound, audio: AudioContext, buffer: AudioBuffer, prop?: Prop) {
-    if (audio.state !== 'running' || closed) return;
-    const delay = prop && stopProp() ? .012 : 0;
-    const source = audio.createBufferSource(), gain = audio.createGain();
-    source.buffer = buffer;
-    gain.gain.value = gainBySound[kind];
-    source.connect(gain);
-    gain.connect(audio.destination);
-    if (prop) { voice = {kind:prop,source,gain}; lastProp.set(prop,performance.now()); }
-    source.onended = () => { source.disconnect(); gain.disconnect(); if (voice?.source === source) voice = undefined; };
-    source.start(audio.currentTime + delay);
-  }
-  return {
-    unlock,
-    hover: () => { const buffer = buffers.get('hover'); if (context && buffer) play('hover', context, buffer); },
-    click: async (kind: Sound) => { const audio = await unlock(); if (audio) { const buffer = await load(kind, audio); if (buffer) play(kind, audio, buffer); } },
-    prop: (kind: Prop) => {
-      const buffer = buffers.get(kind);
-      if (context?.state === 'running' && buffer && voice?.kind !== kind && performance.now() - (lastProp.get(kind) ?? -Infinity) >= 240) play(kind, context, buffer, kind);
-    },
-    stopProp,
-    close: () => { closed = true; if (context) void context.close().catch(() => undefined); },
-  };
+const propNames = ['die', 'letter', 'quill', 'book', 'coins'] as const;
+const topControls = '.top .bar > .btn, .filter > button, .universal-select, .top .choice, .extra-filters-panel button, .view-switch button';
+const cardControls = '.cards .card-button, .inplay .preview-button';
+const rowControls = '.ledger .resource-status-row, .ledger .resource-expanded button, .detail [data-uss-change]';
+const genericControls = ':is(.universal-ui,.theme-menu,.extra-filters-panel,.pile-menu,.universal-bulk) :is(button,select,input[type=checkbox],input[type=radio])';
+const restControls = '.recovery .rec button, .ledger .resource-history > summary, .ledger .history-actions button';
+const controls = [topControls, cardControls, rowControls, genericControls, restControls, '.pile-button', '.card-batch-check input', '[data-uss-change]'].join(', ');
+
+function hoverSound(target: Element) {
+  if (target.matches('[data-uss-hover-silent]')) return;
+  if (target.matches(topControls)) return 'UI/r3_toggle_plus6';
+  if (target.matches(cardControls)) return 'UI/r3_card_plus12';
+  if (target.matches('.used-pile > .pile-button')) return 'UI/r3_used_plus12';
+  if (target.matches('.deck-pile > .pile-button')) return 'UI/r3_deck_plus12';
+  if (target.matches(rowControls)) return 'UI/ok_hover';
+  return 'UI/old_hover';
 }
 
 export function attachUniversalInteractions(app: HTMLElement) {
@@ -88,12 +26,13 @@ export function attachUniversalInteractions(app: HTMLElement) {
   const signal = release.signal;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const moving = () => !reduced.matches && !app.closest('[data-reduced-motion=true]');
-  const audio = attachAudio();
+  const audio = mountUniversalSound();
   const overlay = app.querySelector<HTMLElement>('.prop-overlay')!;
   const props = propNames.map(name => ({ name, el:overlay.querySelector<HTMLElement>('.'+name)!, mask:atob(propMasks[name]) }));
   const pulses = new Map<Element, ReturnType<typeof setTimeout>>();
   let activeProp: typeof props[number] | undefined;
   let lastHover = -Infinity;
+  let pointerPosition: [number, number] | undefined;
 
   function clearProp() { activeProp?.el.removeAttribute('data-hovered'); activeProp = undefined; }
   const propHits = new Map<Element, { inverse: DOMMatrix; width: number; height: number }>();
@@ -172,30 +111,59 @@ export function attachUniversalInteractions(app: HTMLElement) {
     if (hit) { activeProp = hit; hit.el.dataset.hovered = 'true'; audio.prop(hit.name); }
   }, {signal,passive:true});
   const universalTarget = (target: EventTarget | null) =>
-    target instanceof Element && (app.contains(target) || target.closest('dialog')?.matches('.universal-ui[open]')) ? target : null;
+    target instanceof Element && (app.contains(target) || target.closest('dialog')?.matches(':is(.universal-ui,.universal-lightbox)[open]')) ? target : null;
+  const blocked = (target: Element) =>
+    target.closest(':disabled,[aria-disabled=true],[aria-busy=true],[hidden]') ||
+    !target.getClientRects().length || getComputedStyle(target).visibility !== 'visible';
+  document.addEventListener('pointermove', event => {
+    if (event.pointerType === 'mouse') pointerPosition = [event.clientX,event.clientY];
+  }, {signal,passive:true});
+  document.addEventListener('pointerout', event => {
+    if (event.pointerType === 'mouse' && !event.relatedTarget) pointerPosition = undefined;
+  }, {signal,passive:true});
   document.addEventListener('pointerover', event => {
-    const target = universalTarget(event.target)?.closest(controls);
-    if (!target || (event.relatedTarget instanceof Node && target.contains(event.relatedTarget)) || target.matches(':disabled,[aria-disabled=true]') ||
-      event.pointerType !== 'mouse' || performance.now()-lastHover < 90) return;
-    lastHover = performance.now();
-    audio.hover();
+    if (event.pointerType !== 'mouse' || event.buttons ||
+      (pointerPosition?.[0] === event.clientX && pointerPosition[1] === event.clientY)) return;
+    pointerPosition = [event.clientX,event.clientY];
+    const element = universalTarget(event.target);
+    const target = element?.closest(controls);
+    if (!target || element?.matches('input:not([type=checkbox],[type=radio]),textarea') || blocked(target) ||
+      (event.relatedTarget instanceof Node && target.contains(event.relatedTarget)) ||
+      performance.now()-lastHover < 90) return;
+    const sound = hoverSound(target);
+    if (sound && audio.hover(sound)) lastHover = performance.now();
   }, {signal,passive:true});
   const unlock = (event: Event) => { if (universalTarget(event.target)) void audio.unlock(); };
   document.addEventListener('pointerdown', unlock, {signal,capture:true,passive:true});
   document.addEventListener('keydown', unlock, {signal,capture:true});
   document.addEventListener('click', event => {
     const element = universalTarget(event.target);
-    const target = element?.closest(controls);
-    if (target?.matches(':disabled,[aria-busy=true]') || element?.closest('[aria-disabled=true]')) return;
-    if (target?.matches('.pile')) {
+    if (!element) return;
+    const button = element.closest('.pile-button');
+    if (button && !blocked(button)) {
+      const target = button.parentElement!;
       target.classList.add('p54-activated');
       clearTimeout(pulses.get(target));
       pulses.set(target,setTimeout(() => { target.classList.remove('p54-activated'); pulses.delete(target); },230));
-      void audio.click(target.matches('.used-pile') ? 'used' : 'deck');
-    } else if (target) void audio.click('click');
-    else if (element?.closest('.cards .card')) void audio.click('hand');
+    }
+    const target = element.closest(controls);
+    if (!target || blocked(target) || element.closest('[data-uss-owner],select,input,textarea,option')) return;
+    if (target.matches('.top .choice')) return;
+    if (target.matches('.ledger .resource-history > summary')) {
+      if (!target.parentElement?.hasAttribute('open')) audio.click('UI/r4_record_plus12');
+      return;
+    }
+    audio.click(target.matches('.register-card') ? 'UI/ok_select' : 'UI/old_click');
   }, {signal,capture:true});
-  const clear = () => { clearProp(); audio.stopProp(); };
+  document.addEventListener('change', event => {
+    const target = universalTarget(event.target);
+    if (!target || blocked(target) || !target.matches(controls)) return;
+    if (target.matches('select')) audio.click((target as HTMLElement).dataset.ussChange ?? 'UI/old_click');
+    else if (target.matches('input[type=checkbox],input[type=radio]')) {
+      audio.click(target.closest('.card-batch-check,.universal-bulk td') ? 'UI/ok_toggle' : 'UI/old_click');
+    }
+  }, {signal});
+  const clear = () => { clearProp(); audio.invalidate(); };
   app.addEventListener('pointerleave',clearProp,{signal});
   window.addEventListener('blur',clear,{signal});
   document.addEventListener('visibilitychange',()=>{if(document.hidden)clear();},{signal});
